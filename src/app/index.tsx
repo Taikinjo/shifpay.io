@@ -50,6 +50,10 @@ import {
   type WorkPreferences,
 } from '@/storage/work-preferences';
 
+import {
+  eventOccursOnDate,
+} from '@/storage/recurring-events';
+
 // -----------------------------------
 // CONSTANTS
 // -----------------------------------
@@ -252,47 +256,11 @@ function getWorkDates(
 function eventOccursOn(
   event: CalendarEvent,
   targetKey: string
-) {
-  if (targetKey < event.date) {
-    return false;
-  }
-
-  if (event.recurring === 'none') {
-    return event.date === targetKey;
-  }
-
-  const start = parseDateKey(event.date);
-  const target = parseDateKey(targetKey);
-
-  const startUTC = Date.UTC(
-    start.getFullYear(),
-    start.getMonth(),
-    start.getDate()
+): boolean {
+  return eventOccursOnDate(
+    event,
+    targetKey
   );
-
-  const targetUTC = Date.UTC(
-    target.getFullYear(),
-    target.getMonth(),
-    target.getDate()
-  );
-
-  const difference = Math.round(
-    (targetUTC - startUTC) / 86400000
-  );
-
-  if (event.recurring === 'weekly') {
-    return difference % 7 === 0;
-  }
-
-  if (event.recurring === 'biweekly') {
-    return difference % 14 === 0;
-  }
-
-  if (event.recurring === 'monthly') {
-    return target.getDate() === start.getDate();
-  }
-
-  return false;
 }
 
 // -----------------------------------

@@ -2,6 +2,10 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import {
+  eventOccursOnDate,
+} from '@/storage/recurring-events';
+
+import {
   ActivityIndicator,
   Pressable,
   ScrollView,
@@ -117,57 +121,19 @@ function getPeriodDates(period: Period) {
   return { start, end };
 }
 
-// -----------------------------------
-// RECURRING EVENTS
-// -----------------------------------
+  // -----------------------------------
+  // RECURRING EVENTS
+  // -----------------------------------
 
-function eventOccursOn(
-  event: CalendarEvent,
-  targetKey: string
-): boolean {
-  if (targetKey < event.date) {
-    return false;
+  function eventOccursOn(
+    event: CalendarEvent,
+    targetKey: string
+  ): boolean {
+    return eventOccursOnDate(
+      event,
+      targetKey
+    );
   }
-
-  if (event.recurring === 'none') {
-    return event.date === targetKey;
-  }
-
-  const start = parseDate(event.date);
-  const target = parseDate(targetKey);
-
-  // Use UTC to avoid daylight-saving problems
-  // when counting days between calendar dates.
-  const startUTC = Date.UTC(
-    start.getFullYear(),
-    start.getMonth(),
-    start.getDate()
-  );
-
-  const targetUTC = Date.UTC(
-    target.getFullYear(),
-    target.getMonth(),
-    target.getDate()
-  );
-
-  const daysBetween = Math.round(
-    (targetUTC - startUTC) / 86400000
-  );
-
-  if (event.recurring === 'weekly') {
-    return daysBetween % 7 === 0;
-  }
-
-  if (event.recurring === 'biweekly') {
-    return daysBetween % 14 === 0;
-  }
-
-  if (event.recurring === 'monthly') {
-    return target.getDate() === start.getDate();
-  }
-
-  return false;
-}
 
 // -----------------------------------
 // WORK HOURS

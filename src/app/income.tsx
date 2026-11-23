@@ -3,7 +3,6 @@ import { useCallback, useMemo, useState } from 'react';
 
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -33,34 +32,46 @@ import {
   type CurrencyCode,
 } from '@/storage/currency';
 
+import {
+  editEntireSeries,
+  editSingleOccurrence,
+  getOccurrencesForMonth,
+  isValidEventDate,
+  parseEventDate,
+  type CalendarOccurrence,
+  type FinancialEventChanges,
+} from '@/storage/recurring-events';
+
 // -----------------------------------
 // TYPES
 // -----------------------------------
 
-type FinancialEvent = {
-  id: string;
-  date: string;
-  title: string;
+type FinancialOccurrence = CalendarOccurrence & {
   category: 'income' | 'bill';
   amount: number;
-  currency: CurrencyCode;
-  recurring: Recurrence;
 };
 
-type FinancialSummary = {
-  income: number;
-  expenses: number;
-  remaining: number;
-  excludedCount: number;
+type EditMode = 'single' | 'series';
+
+type EditorSelection = {
+  sourceId: string;
+  occurrenceDate: string;
+  seriesId: string | null;
+  originalOccurrenceDate: string;
 };
 
 type EditorForm = {
-  id: string;
   title: string;
   amount: string;
   currency: CurrencyCode;
   date: string;
   recurring: Recurrence;
+};
+
+type Summary = {
+  income: number;
+  expenses: number;
+  excludedCount: number;
 };
 
 const RECURRENCE_OPTIONS: {
@@ -74,182 +85,76 @@ const RECURRENCE_OPTIONS: {
 ];
 
 // -----------------------------------
-// DATE HELPERS
+// HELPERS
 // -----------------------------------
 
-function dateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(
-    date.getMonth() + 1
-  ).padStart(2, '0');
-
-  const day = String(
-    date.getDate()
-  ).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
-}
-
-function parseDate(key: string): Date {
-  const [year, month, day] =
-    key.split('-').map(Number);
-
-  return new Date(year, month - 1, day, 12);
-}
-
-function isValidDateKey(key: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) {
-    return false;
-  }
-
-  const [year, month, day] =
-    key.split('-').map(Number);
-
-  const date = new Date(
-    year,
-    month - 1,
-    day,
-    12
-  );
-
+function isFinancialOccurrence(
+  event: CalendarOccurrence
+): event is FinancialOccurrence {
   return (
-    date.getFullYear() === year &&
-    date.getMonth() === month - 1 &&
-    date.getDate() === day
+    (event.category === 'income' ||
+      event.category === 'bill') &&
+    typeof event.amount === 'number' &&
+    Number.isFinite(event.amount)
   );
 }
 
-// -----------------------------------
-// RECURRING EVENTS
-// -----------------------------------
-
-function eventOccursOn(
-  event: CalendarEvent,
-  targetKey: string
-): boolean {
-  if (targetKey < event.date) {
-    return false;
-  }
-
-  if (event.recurring === 'none') {
-    return event.date === targetKey;
-  }
-
-  const start = parseDate(event.date);
-  const target = parseDate(targetKey);
-
-  const startUTC = Date.UTC(
-    start.getFullYear(),
-    start.getMonth(),
-    start.getDate()
-  );
-
-  const targetUTC = Date.UTC(
-    target.getFullYear(),
-    target.getMonth(),
-    target.getDate()
-  );
-
-  const daysBetween = Math.round(
-    (targetUTC - startUTC) / 86400000
-  );
-
-  if (event.recurring === 'weekly') {
-    return daysBetween % 7 === 0;
-  }
-
-  if (event.recurring === 'biweekly') {
-    return daysBetween % 14 === 0;
-  }
-
-  if (event.recurring === 'monthly') {
-    return target.getDate() === start.getDate();
-  }
-
-  return false;
-}
-
-// -----------------------------------
-// BUILD MONTHLY FINANCIAL EVENTS
-// -----------------------------------
-
-function getMonthlyFinancialEvents(
-  events: CalendarEvent[],
-  displayedMonth: Date
-): FinancialEvent[] {
-  const year = displayedMonth.getFullYear();
-  const month = displayedMonth.getMonth();
-
-  const daysInMonth = new Date(
-    year,
-    month + 1,
-    0
-  ).getDate();
-
-  const results: FinancialEvent[] = [];
-
-  for (let day = 1; day <= daysInMonth; day++) {
-    const currentKey = dateKey(
-      new Date(year, month, day, 12)
-    );
-
-    for (const event of events) {
-      if (
-        event.category !== 'income' &&
-        event.category !== 'bill'
-      ) {
-        continue;
-      }
-
-      if (
-        typeof event.amount !== 'number' ||
-        !Number.isFinite(event.amount)
-      ) {
-        continue;
-      }
-
-      if (!eventOccursOn(event, currentKey)) {
-        continue;
-      }
-
-      results.push({
-        id: event.id,
-        date: currentKey,
-        title: event.title,
-        category: event.category,
-        amount: event.amount,
-        currency: event.currency ?? DEFAULT_CURRENCY,
-        recurring: event.recurring,
-      });
+function formatDate(key: string): string {
+  return parseEventDate(key).toLocaleDateString(
+    'en-US',
+    {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
     }
-  }
-
-  return results.sort((a, b) => {
-    const dateComparison =
-      a.date.localeCompare(b.date);
-
-    if (dateComparison !== 0) {
-      return dateComparison;
-    }
-
-    return a.title.localeCompare(b.title);
-  });
+  );
 }
 
-// -----------------------------------
-// FINANCIAL SUMMARY
-// -----------------------------------
+function getRecurrenceLabel(
+  recurring: Recurrence
+): string {
+  return (
+    RECURRENCE_OPTIONS.find(
+      (option) => option.value === recurring
+    )?.label ?? 'One time'
+  );
+}
 
-function calculateFinancialSummary(
-  events: FinancialEvent[],
+function parseAmount(
+  value: string,
   currency: CurrencyCode
-): FinancialSummary {
+): number | null {
+  const trimmed = value.trim();
+
+  const pattern =
+    currency === 'JPY' || currency === 'KRW'
+      ? /^\d+$/
+      : /^\d+(\.\d{1,2})?$/;
+
+  if (!pattern.test(trimmed)) {
+    return null;
+  }
+
+  const result = Number(trimmed);
+
+  return Number.isFinite(result) && result > 0
+    ? result
+    : null;
+}
+
+function getSummary(
+  items: FinancialOccurrence[],
+  currency: CurrencyCode
+): Summary {
   let income = 0;
   let expenses = 0;
   let excludedCount = 0;
 
-  for (const event of events) {
-    if (event.currency !== currency) {
+  for (const event of items) {
+    const eventCurrency =
+      event.currency ?? DEFAULT_CURRENCY;
+
+    if (eventCurrency !== currency) {
       excludedCount++;
       continue;
     }
@@ -264,46 +169,12 @@ function calculateFinancialSummary(
   return {
     income,
     expenses,
-    remaining: income - expenses,
     excludedCount,
   };
 }
 
 // -----------------------------------
-// EDITOR VALIDATION
-// -----------------------------------
-
-function parseValidAmount(
-  value: string,
-  currency: CurrencyCode
-): number | null {
-  const trimmed = value.trim();
-
-  const wholeNumberCurrency =
-    currency === 'JPY' || currency === 'KRW';
-
-  const pattern = wholeNumberCurrency
-    ? /^\d+$/
-    : /^\d+(\.\d{1,2})?$/;
-
-  if (!pattern.test(trimmed)) {
-    return null;
-  }
-
-  const amount = Number(trimmed);
-
-  if (
-    !Number.isFinite(amount) ||
-    amount <= 0
-  ) {
-    return null;
-  }
-
-  return amount;
-}
-
-// -----------------------------------
-// FINANCES SCREEN
+// MAIN SCREEN
 // -----------------------------------
 
 export default function FinancesScreen() {
@@ -314,16 +185,20 @@ export default function FinancesScreen() {
     useState<CalendarEvent[]>([]);
 
   const [currency, setCurrency] =
-    useState<CurrencyCode>(
-      DEFAULT_CURRENCY
-    );
+    useState<CurrencyCode>(DEFAULT_CURRENCY);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Editor state
+  // Editing
   const [editorVisible, setEditorVisible] =
     useState(false);
+
+  const [selection, setSelection] =
+    useState<EditorSelection | null>(null);
+
+  const [editMode, setEditMode] =
+    useState<EditMode>('single');
 
   const [editorForm, setEditorForm] =
     useState<EditorForm | null>(null);
@@ -331,11 +206,10 @@ export default function FinancesScreen() {
   const [editorError, setEditorError] =
     useState('');
 
-  const [saving, setSaving] =
-    useState(false);
+  const [saving, setSaving] = useState(false);
 
   // -----------------------------------
-  // LOAD SAVED DATA
+  // LOAD SAVED DATA ON TAB FOCUS
   // -----------------------------------
 
   useFocusEffect(
@@ -359,7 +233,7 @@ export default function FinancesScreen() {
           }
         } catch (err) {
           console.error(
-            'Failed to load Finances:',
+            'Unable to load Finances:',
             err
           );
 
@@ -402,89 +276,158 @@ export default function FinancesScreen() {
     setDisplayedMonth(new Date());
   }
 
-  // -----------------------------------
-  // MONTHLY DATA
-  // -----------------------------------
-
   const year = displayedMonth.getFullYear();
   const month = displayedMonth.getMonth();
 
   const monthLabel =
-    displayedMonth.toLocaleDateString(
-      'en-US',
-      {
-        month: 'long',
-        year: 'numeric',
-      }
-    );
+    displayedMonth.toLocaleDateString('en-US', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+  // -----------------------------------
+  // MONTHLY OCCURRENCES
+  // -----------------------------------
 
   const monthlyEvents = useMemo(
     () =>
-      getMonthlyFinancialEvents(
+      getOccurrencesForMonth(
         events,
         displayedMonth
-      ),
+      ).filter(isFinancialOccurrence),
     [events, year, month]
   );
 
   const summary = useMemo(
-    () =>
-      calculateFinancialSummary(
-        monthlyEvents,
-        currency
-      ),
+    () => getSummary(monthlyEvents, currency),
     [monthlyEvents, currency]
   );
 
+  const remaining =
+    summary.income - summary.expenses;
+
   // -----------------------------------
-  // OPEN EDITOR
+  // EDITOR HELPERS
   // -----------------------------------
 
-  function openEditor(event: FinancialEvent) {
-    // Find the original saved event, not a
-    // calculated occurrence of a recurring bill.
-    const original = events.find(
-      (item) => item.id === event.id
+  function createForm(
+    event: CalendarEvent,
+    date: string
+  ): EditorForm {
+    return {
+      title: event.title,
+      amount: String(event.amount ?? ''),
+      currency:
+        event.currency ?? DEFAULT_CURRENCY,
+      date,
+      recurring: event.recurring,
+    };
+  }
+
+  function openEditor(
+    occurrence: FinancialOccurrence
+  ) {
+    const savedEvent = events.find(
+      (event) => event.id === occurrence.sourceId
     );
 
-    if (!original) {
-      setError(
-        'This event could not be found.'
-      );
+    if (!savedEvent) {
+      setError('The saved event was not found.');
       return;
     }
 
-    setEditorForm({
-      id: original.id,
-      title: original.title,
-      amount: String(original.amount ?? ''),
-      currency:
-        original.currency ?? DEFAULT_CURRENCY,
-      date: original.date,
-      recurring: original.recurring,
+    // An override points back to its parent series.
+    const parentSeries = savedEvent.seriesId
+      ? events.find(
+          (event) =>
+            event.id === savedEvent.seriesId
+        )
+      : undefined;
+
+    const recurringSource =
+      parentSeries ??
+      (savedEvent.recurring !== 'none'
+        ? savedEvent
+        : undefined);
+
+    const seriesId =
+      recurringSource?.id ?? null;
+
+    const originalOccurrenceDate =
+      savedEvent.originalOccurrenceDate ??
+      occurrence.occurrenceDate;
+
+    setSelection({
+      sourceId: savedEvent.id,
+      occurrenceDate: occurrence.occurrenceDate,
+      seriesId,
+      originalOccurrenceDate,
     });
+
+    setEditMode('single');
+
+    // For a single occurrence, start with
+    // the actual displayed event and date.
+    setEditorForm(
+      createForm(
+        savedEvent,
+        occurrence.occurrenceDate
+      )
+    );
 
     setEditorError('');
     setEditorVisible(true);
   }
 
-  // -----------------------------------
-  // CHANGE EDITOR FIELDS
-  // -----------------------------------
+  function changeEditMode(mode: EditMode) {
+    if (!selection || saving) {
+      return;
+    }
+
+    setEditMode(mode);
+    setEditorError('');
+
+    if (
+      mode === 'series' &&
+      selection.seriesId
+    ) {
+      const parent = events.find(
+        (event) =>
+          event.id === selection.seriesId
+      );
+
+      if (parent) {
+        // Series editing uses the original
+        // base schedule and amount.
+        setEditorForm(
+          createForm(parent, parent.date)
+        );
+      }
+    } else {
+      const source = events.find(
+        (event) =>
+          event.id === selection.sourceId
+      );
+
+      if (source) {
+        setEditorForm(
+          createForm(
+            source,
+            selection.occurrenceDate
+          )
+        );
+      }
+    }
+  }
 
   function updateEditor(
     changes: Partial<EditorForm>
   ) {
-    setEditorForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        ...changes,
-      };
-    });
+    setEditorForm((previous) =>
+      previous
+        ? { ...previous, ...changes }
+        : previous
+    );
 
     setEditorError('');
   }
@@ -496,28 +439,33 @@ export default function FinancesScreen() {
 
     setEditorVisible(false);
     setEditorForm(null);
+    setSelection(null);
     setEditorError('');
   }
 
   // -----------------------------------
-  // SAVE EDITED EVENT
+  // SAVE FINANCIAL EDIT
   // -----------------------------------
 
   async function saveEditedEvent() {
-    if (!editorForm || saving) {
+    if (
+      !editorForm ||
+      !selection ||
+      saving
+    ) {
       return;
     }
 
     const title = editorForm.title.trim();
 
-    if (title.length === 0) {
+    if (!title) {
       setEditorError(
         'Please enter an event name.'
       );
       return;
     }
 
-    const amount = parseValidAmount(
+    const amount = parseAmount(
       editorForm.amount,
       editorForm.currency
     );
@@ -525,74 +473,92 @@ export default function FinancesScreen() {
     if (amount === null) {
       setEditorError(
         editorForm.currency === 'JPY' ||
-          editorForm.currency === 'KRW'
+        editorForm.currency === 'KRW'
           ? 'Enter a positive whole-number amount.'
           : 'Enter a positive amount with up to two decimals.'
       );
-
       return;
     }
 
-    if (!isValidDateKey(editorForm.date)) {
+    if (!isValidEventDate(editorForm.date)) {
       setEditorError(
-        'Use a valid date in YYYY-MM-DD format.'
+        'Enter a valid date as YYYY-MM-DD.'
       );
       return;
     }
 
-    const original = events.find(
-      (event) => event.id === editorForm.id
-    );
-
-    if (
-      !original ||
-      (original.category !== 'income' &&
-        original.category !== 'bill')
-    ) {
-      setEditorError(
-        'The original event could not be found.'
-      );
-      return;
-    }
-
-    // Preserve every other event and every
-    // field that this form does not edit.
-    const updatedEvents = events.map((event) => {
-      if (event.id !== editorForm.id) {
-        return event;
-      }
-
-      return {
-        ...event,
-        title,
-        amount,
-        currency: editorForm.currency,
-        date: editorForm.date,
-        recurring: editorForm.recurring,
-      };
-    });
+    const changes: FinancialEventChanges = {
+      title,
+      amount,
+      currency: editorForm.currency,
+      date: editorForm.date,
+    };
 
     setSaving(true);
     setEditorError('');
 
     try {
-      // Save first. Update the UI only if storage
-      // confirms the operation succeeded.
+      // Read the current saved version before
+      // modifying the specific event.
+      const latestEvents = await loadEvents();
+
+      let updatedEvents: CalendarEvent[];
+
+      if (
+        selection.seriesId &&
+        editMode === 'series'
+      ) {
+        // Edit the base recurring event.
+        updatedEvents = editEntireSeries(
+          latestEvents,
+          selection.seriesId,
+          changes,
+          editorForm.recurring
+        );
+      } else if (selection.seriesId) {
+        // Edit one occurrence. The shared helper
+        // excludes its old date and creates or
+        // updates one matching override.
+        updatedEvents = editSingleOccurrence(
+          latestEvents,
+          selection.seriesId,
+          selection.originalOccurrenceDate,
+          changes
+        );
+      } else {
+        // Normal one-time financial event.
+        updatedEvents = latestEvents.map(
+          (event) => {
+            if (
+              event.id !== selection.sourceId
+            ) {
+              return event;
+            }
+
+            return {
+              ...event,
+              ...changes,
+              recurring: editorForm.recurring,
+            };
+          }
+        );
+      }
+
       await saveEvents(updatedEvents);
 
       setEvents(updatedEvents);
-
       setEditorVisible(false);
+      setSelection(null);
       setEditorForm(null);
       setError('');
     } catch (err) {
       console.error(
-        'Failed to save financial event:',
+        'Unable to save financial changes:',
         err
       );
 
       setEditorError(
-        'Could not save changes. Please try again.'
+        'Could not save the changes. Try again.'
       );
     } finally {
       setSaving(false);
@@ -611,7 +577,6 @@ export default function FinancesScreen() {
             size="large"
             color="#2563EB"
           />
-
           <Text style={styles.helperText}>
             Loading finances...
           </Text>
@@ -621,7 +586,7 @@ export default function FinancesScreen() {
   }
 
   // -----------------------------------
-  // MAIN SCREEN
+  // MAIN PAGE
   // -----------------------------------
 
   return (
@@ -629,12 +594,10 @@ export default function FinancesScreen() {
       <ScrollView
         contentContainerStyle={styles.content}
       >
-        {/* HEADER */}
         <View style={styles.header}>
           <Text style={styles.title}>
             Finances
           </Text>
-
           <Text style={styles.subtitle}>
             Paydays, Bills & Expenses
           </Text>
@@ -646,22 +609,19 @@ export default function FinancesScreen() {
           </Text>
         )}
 
-        {/* MONTH SELECTOR */}
+        {/* MONTH NAVIGATION */}
         <View style={styles.monthSelector}>
           <Pressable
             style={styles.arrowButton}
             onPress={() => changeMonth(-1)}
           >
-            <Text style={styles.arrowText}>
-              ‹
-            </Text>
+            <Text style={styles.arrowText}>‹</Text>
           </Pressable>
 
           <View style={styles.monthCenter}>
             <Text style={styles.monthTitle}>
               {monthLabel}
             </Text>
-
             <Pressable onPress={goToCurrentMonth}>
               <Text style={styles.todayLink}>
                 Current Month
@@ -673,30 +633,27 @@ export default function FinancesScreen() {
             style={styles.arrowButton}
             onPress={() => changeMonth(1)}
           >
-            <Text style={styles.arrowText}>
-              ›
-            </Text>
+            <Text style={styles.arrowText}>›</Text>
           </Pressable>
         </View>
 
-        {/* CURRENCY INFO */}
+        {/* CURRENCY */}
         <View style={styles.currencyBanner}>
           <Text style={styles.currencyBannerText}>
             Summary Currency: {currency}
           </Text>
-
           <Text style={styles.currencyBannerHint}>
-            Change the preferred currency in Settings.
+            Change your preferred currency
+            in Settings.
           </Text>
         </View>
 
-        {/* SUMMARY CARDS */}
+        {/* SUMMARY */}
         <View style={styles.cardsRow}>
           <View style={styles.summaryCard}>
             <Text style={styles.cardLabel}>
               Total Income
             </Text>
-
             <Text
               style={[
                 styles.cardValue,
@@ -710,7 +667,6 @@ export default function FinancesScreen() {
                 currency
               )}
             </Text>
-
             <Text style={styles.cardHint}>
               Expected income
             </Text>
@@ -720,7 +676,6 @@ export default function FinancesScreen() {
             <Text style={styles.cardLabel}>
               Total Expenses
             </Text>
-
             <Text
               style={[
                 styles.cardValue,
@@ -734,25 +689,23 @@ export default function FinancesScreen() {
                 currency
               )}
             </Text>
-
             <Text style={styles.cardHint}>
               Scheduled bills
             </Text>
           </View>
         </View>
 
-        {/* REMAINING BALANCE */}
+        {/* REMAINING */}
         <View style={styles.remainingCard}>
           <Text style={styles.remainingLabel}>
             EXPECTED MONEY REMAINING
           </Text>
-
           <Text
             style={[
               styles.remainingValue,
               {
                 color:
-                  summary.remaining >= 0
+                  remaining >= 0
                     ? '#16A34A'
                     : '#DC2626',
               },
@@ -761,42 +714,34 @@ export default function FinancesScreen() {
             adjustsFontSizeToFit
           >
             {formatCurrency(
-              summary.remaining,
+              remaining,
               currency
             )}
           </Text>
-
           <Text style={styles.remainingHint}>
             Income minus expenses in {currency}
           </Text>
         </View>
 
-        {/* OTHER CURRENCIES */}
         {summary.excludedCount > 0 && (
           <View style={styles.noticeCard}>
             <Text style={styles.noticeTitle}>
               Other currencies detected
             </Text>
-
             <Text style={styles.noticeText}>
-              {summary.excludedCount}{' '}
-              event
-              {summary.excludedCount === 1
-                ? ''
-                : 's'}{' '}
-              in other currencies are excluded
-              from these totals, but remain
-              visible below.
+              {summary.excludedCount} financial
+              occurrence(s) in other currencies
+              are excluded from these totals.
+              They are still listed below.
             </Text>
           </View>
         )}
 
-        {/* FINANCIAL EVENTS */}
+        {/* FINANCIAL EVENT LIST */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
             Financial Events
           </Text>
-
           <Text style={styles.eventCount}>
             {monthlyEvents.length} events
           </Text>
@@ -807,69 +752,70 @@ export default function FinancesScreen() {
             <Text style={styles.emptyTitle}>
               No financial events
             </Text>
-
             <Text style={styles.emptyText}>
-              Add an Income or Bill event in Calendar.
-              It will appear here automatically
-              for the selected month.
+              Add paydays and bills in Calendar
+              to see them here.
             </Text>
           </View>
         ) : (
           monthlyEvents.map((event) => {
             const occurrenceDate =
-              parseDate(event.date);
-
-            const monthShort =
-              occurrenceDate.toLocaleDateString(
-                'en-US',
-                { month: 'short' }
+              parseEventDate(
+                event.occurrenceDate
               );
 
             const isIncome =
               event.category === 'income';
 
+            const eventCurrency =
+              event.currency ?? DEFAULT_CURRENCY;
+
+            const recurringLabel =
+              event.seriesId
+                ? 'Customized occurrence'
+                : event.recurring !== 'none'
+                ? getRecurrenceLabel(
+                    event.recurring
+                  )
+                : '';
+
             return (
               <Pressable
-                key={`${event.id}-${event.date}`}
+                key={`${event.sourceId}-${event.occurrenceDate}`}
                 style={styles.eventCard}
                 onPress={() => openEditor(event)}
               >
-                {/* DATE */}
                 <View style={styles.dateBox}>
                   <Text style={styles.dateMonth}>
-                    {monthShort.toUpperCase()}
+                    {occurrenceDate
+                      .toLocaleDateString(
+                        'en-US',
+                        { month: 'short' }
+                      )
+                      .toUpperCase()}
                   </Text>
-
                   <Text style={styles.dateDay}>
                     {occurrenceDate.getDate()}
                   </Text>
                 </View>
 
-                {/* DETAILS */}
                 <View style={styles.eventInfo}>
                   <Text style={styles.eventTitle}>
                     {event.title}
                   </Text>
-
                   <Text style={styles.eventCategory}>
                     {isIncome
                       ? 'Income'
                       : 'Bill / Expense'}
                   </Text>
 
-                  {event.recurring !== 'none' && (
+                  {recurringLabel !== '' && (
                     <Text style={styles.recurrenceText}>
-                      {
-                        RECURRENCE_OPTIONS.find(
-                          (option) =>
-                            option.value === event.recurring
-                        )?.label
-                      }
+                      {recurringLabel}
                     </Text>
                   )}
                 </View>
 
-                {/* AMOUNT */}
                 <View style={styles.amountSection}>
                   <Text
                     style={[
@@ -884,14 +830,12 @@ export default function FinancesScreen() {
                     {isIncome ? '+' : '−'}
                     {formatCurrency(
                       event.amount,
-                      event.currency
+                      eventCurrency
                     )}
                   </Text>
-
                   <Text style={styles.amountCurrency}>
-                    {event.currency}
+                    {eventCurrency}
                   </Text>
-
                   <Text style={styles.editHint}>
                     Tap to edit
                   </Text>
@@ -902,13 +846,13 @@ export default function FinancesScreen() {
         )}
 
         <Text style={styles.footerText}>
-          Edits are saved to Calendar.
-          Recurring edits change the full series.
+          Recurring payments can be edited
+          individually or as a series.
         </Text>
       </ScrollView>
 
       {/* -----------------------------------
-          EDITOR MODAL
+          EDITOR
       ----------------------------------- */}
 
       <Modal
@@ -928,7 +872,9 @@ export default function FinancesScreen() {
           <View style={styles.modalContainer}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalContent}
+              contentContainerStyle={
+                styles.modalContent
+              }
             >
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>
@@ -945,193 +891,267 @@ export default function FinancesScreen() {
                 </Pressable>
               </View>
 
-              {editorForm !== null && (
-                <>
-                  {/* NAME */}
-                  <Text style={styles.fieldLabel}>
-                    Event Name
-                  </Text>
+              {selection !== null &&
+                editorForm !== null && (
+                  <>
+                    {/* EDIT SCOPE */}
+                    {selection.seriesId !== null && (
+                      <>
+                        <Text style={styles.fieldLabel}>
+                          What would you like to edit?
+                        </Text>
 
-                  <TextInput
-                    style={styles.input}
-                    value={editorForm.title}
-                    onChangeText={(title) =>
-                      updateEditor({ title })
-                    }
-                    placeholder="Event name"
-                    editable={!saving}
-                  />
-
-                  {/* AMOUNT */}
-                  <Text style={styles.fieldLabel}>
-                    Amount ({editorForm.currency})
-                  </Text>
-
-                  <TextInput
-                    style={styles.input}
-                    value={editorForm.amount}
-                    onChangeText={(amount) =>
-                      updateEditor({ amount })
-                    }
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                    editable={!saving}
-                  />
-
-                  {/* CURRENCY */}
-                  <Text style={styles.fieldLabel}>
-                    Currency
-                  </Text>
-
-                  <View style={styles.choiceGrid}>
-                    {CURRENCIES.map((item) => {
-                      const active =
-                        editorForm.currency === item.code;
-
-                      return (
-                        <Pressable
-                          key={item.code}
-                          disabled={saving}
-                          style={[
-                            styles.choiceButton,
-                            active &&
-                              styles.activeChoice,
-                          ]}
-                          onPress={() =>
-                            updateEditor({
-                              currency: item.code,
-                            })
-                          }
-                        >
-                          <Text
+                        <View style={styles.modeRow}>
+                          <Pressable
+                            disabled={saving}
                             style={[
-                              styles.choiceText,
-                              active &&
-                                styles.activeChoiceText,
+                              styles.modeButton,
+                              editMode === 'single' &&
+                                styles.activeChoice,
                             ]}
+                            onPress={() =>
+                              changeEditMode('single')
+                            }
                           >
-                            {item.code}
+                            <Text
+                              style={[
+                                styles.modeText,
+                                editMode === 'single' &&
+                                  styles.activeChoiceText,
+                              ]}
+                            >
+                              This Occurrence
+                            </Text>
+                          </Pressable>
+
+                          <Pressable
+                            disabled={saving}
+                            style={[
+                              styles.modeButton,
+                              editMode === 'series' &&
+                                styles.activeChoice,
+                            ]}
+                            onPress={() =>
+                              changeEditMode('series')
+                            }
+                          >
+                            <Text
+                              style={[
+                                styles.modeText,
+                                editMode === 'series' &&
+                                  styles.activeChoiceText,
+                              ]}
+                            >
+                              Entire Series
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.infoBox}>
+                          <Text style={styles.infoText}>
+                            {editMode === 'single'
+                              ? `Editing only the occurrence originally scheduled for ${formatDate(
+                                  selection.originalOccurrenceDate
+                                )}.`
+                              : 'Editing the base recurring schedule. Existing custom occurrences remain separate.'}
                           </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                        </View>
+                      </>
+                    )}
 
-                  {/* DATE */}
-                  <Text style={styles.fieldLabel}>
-                    {editorForm.recurring === 'none'
-                      ? 'Event Date'
-                      : 'Series Start Date'}
-                  </Text>
+                    {/* NAME */}
+                    <Text style={styles.fieldLabel}>
+                      Event Name
+                    </Text>
 
-                  <TextInput
-                    style={styles.input}
-                    value={editorForm.date}
-                    onChangeText={(date) =>
-                      updateEditor({ date })
-                    }
-                    placeholder="YYYY-MM-DD"
-                    autoCapitalize="none"
-                    keyboardType="numbers-and-punctuation"
-                    editable={!saving}
-                  />
+                    <TextInput
+                      style={styles.input}
+                      editable={!saving}
+                      value={editorForm.title}
+                      onChangeText={(title) =>
+                        updateEditor({ title })
+                      }
+                      placeholder="Event name"
+                    />
 
-                  <Text style={styles.fieldHint}>
-                    Enter the date as YYYY-MM-DD.
-                    Example: 2026-11-23.
-                  </Text>
+                    {/* AMOUNT */}
+                    <Text style={styles.fieldLabel}>
+                      Amount ({editorForm.currency})
+                    </Text>
 
-                  {/* RECURRENCE */}
-                  <Text style={styles.fieldLabel}>
-                    Repeat
-                  </Text>
+                    <TextInput
+                      style={styles.input}
+                      editable={!saving}
+                      value={editorForm.amount}
+                      onChangeText={(amount) =>
+                        updateEditor({ amount })
+                      }
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
+                    />
 
-                  <View style={styles.recurrenceGrid}>
-                    {RECURRENCE_OPTIONS.map(
-                      (option) => {
+                    {/* CURRENCY */}
+                    <Text style={styles.fieldLabel}>
+                      Currency
+                    </Text>
+
+                    <View style={styles.choiceGrid}>
+                      {CURRENCIES.map((item) => {
                         const active =
-                          editorForm.recurring ===
-                          option.value;
+                          editorForm.currency ===
+                          item.code;
 
                         return (
                           <Pressable
-                            key={option.value}
+                            key={item.code}
                             disabled={saving}
                             style={[
-                              styles.recurrenceButton,
+                              styles.choiceButton,
                               active &&
                                 styles.activeChoice,
                             ]}
                             onPress={() =>
                               updateEditor({
-                                recurring: option.value,
+                                currency: item.code,
                               })
                             }
                           >
                             <Text
                               style={[
-                                styles.recurrenceButtonText,
+                                styles.choiceText,
                                 active &&
                                   styles.activeChoiceText,
                               ]}
                             >
-                              {option.label}
+                              {item.code}
                             </Text>
                           </Pressable>
                         );
-                      }
-                    )}
-                  </View>
-
-                  {/* RECURRING WARNING */}
-                  {editorForm.recurring !== 'none' && (
-                    <View style={styles.warningBox}>
-                      <Text style={styles.warningText}>
-                        This is a recurring event.
-                        Saving changes will update
-                        the entire series, including
-                        its future occurrences.
-                      </Text>
+                      })}
                     </View>
-                  )}
 
-                  {/* ERROR */}
-                  {editorError !== '' && (
-                    <Text style={styles.errorText}>
-                      {editorError}
+                    {/* DATE */}
+                    <Text style={styles.fieldLabel}>
+                      {selection.seriesId &&
+                      editMode === 'series'
+                        ? 'Series Start Date'
+                        : 'Event Date'}
                     </Text>
-                  )}
 
-                  {/* BUTTONS */}
-                  <View style={styles.actionRow}>
-                    <Pressable
-                      style={styles.cancelButton}
-                      disabled={saving}
-                      onPress={closeEditor}
-                    >
-                      <Text style={styles.cancelText}>
-                        Cancel
-                      </Text>
-                    </Pressable>
+                    <TextInput
+                      style={styles.input}
+                      editable={!saving}
+                      value={editorForm.date}
+                      onChangeText={(date) =>
+                        updateEditor({ date })
+                      }
+                      placeholder="YYYY-MM-DD"
+                      autoCapitalize="none"
+                      keyboardType="numbers-and-punctuation"
+                    />
 
-                    <Pressable
-                      style={[
-                        styles.saveButton,
-                        saving &&
-                          styles.disabledButton,
-                      ]}
-                      disabled={saving}
-                      onPress={saveEditedEvent}
-                    >
-                      <Text style={styles.saveText}>
-                        {saving
-                          ? 'Saving...'
-                          : 'Save Changes'}
+                    <Text style={styles.fieldHint}>
+                      Date format: YYYY-MM-DD
+                    </Text>
+
+                    {/* RECURRENCE */}
+                    {(selection.seriesId === null ||
+                      editMode === 'series') && (
+                      <>
+                        <Text style={styles.fieldLabel}>
+                          Repeat
+                        </Text>
+
+                        <View style={styles.choiceGrid}>
+                          {RECURRENCE_OPTIONS.map(
+                            (option) => {
+                              const active =
+                                editorForm.recurring ===
+                                option.value;
+
+                              return (
+                                <Pressable
+                                  key={option.value}
+                                  disabled={saving}
+                                  style={[
+                                    styles.recurrenceButton,
+                                    active &&
+                                      styles.activeChoice,
+                                  ]}
+                                  onPress={() =>
+                                    updateEditor({
+                                      recurring:
+                                        option.value,
+                                    })
+                                  }
+                                >
+                                  <Text
+                                    style={[
+                                      styles.choiceText,
+                                      active &&
+                                        styles.activeChoiceText,
+                                    ]}
+                                  >
+                                    {option.label}
+                                  </Text>
+                                </Pressable>
+                              );
+                            }
+                          )}
+                        </View>
+                      </>
+                    )}
+
+                    {selection.seriesId &&
+                      editMode === 'series' && (
+                        <View style={styles.warningBox}>
+                          <Text style={styles.warningText}>
+                            This changes the recurring
+                            series, including previous
+                            and future scheduled
+                            occurrences. Individually
+                            customized payments are
+                            not overwritten.
+                          </Text>
+                        </View>
+                      )}
+
+                    {editorError !== '' && (
+                      <Text style={styles.errorText}>
+                        {editorError}
                       </Text>
-                    </Pressable>
-                  </View>
-                </>
-              )}
+                    )}
+
+                    {/* BUTTONS */}
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        disabled={saving}
+                        style={styles.cancelButton}
+                        onPress={closeEditor}
+                      >
+                        <Text style={styles.cancelText}>
+                          Cancel
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        disabled={saving}
+                        style={[
+                          styles.saveButton,
+                          saving &&
+                            styles.disabledButton,
+                        ]}
+                        onPress={saveEditedEvent}
+                      >
+                        <Text style={styles.saveText}>
+                          {saving
+                            ? 'Saving...'
+                            : 'Save Changes'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -1186,8 +1206,7 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 13,
     color: '#DC2626',
-    marginTop: 12,
-    marginBottom: 12,
+    marginVertical: 12,
   },
 
   monthSelector: {
@@ -1453,22 +1472,20 @@ const styles = StyleSheet.create({
 
   emptyText: {
     fontSize: 13,
-    textAlign: 'center',
     color: '#6B7280',
+    textAlign: 'center',
     lineHeight: 20,
   },
 
   footerText: {
     fontSize: 12,
-    textAlign: 'center',
     color: '#9CA3AF',
+    textAlign: 'center',
     lineHeight: 19,
     marginTop: 22,
   },
 
-  // -----------------------------------
-  // MODAL STYLES
-  // -----------------------------------
+  // EDITOR
 
   modalOverlay: {
     flex: 1,
@@ -1490,8 +1507,8 @@ const styles = StyleSheet.create({
 
   modalHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 15,
   },
 
@@ -1519,7 +1536,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
     marginTop: 7,
-    lineHeight: 18,
   },
 
   input: {
@@ -1560,10 +1576,25 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  recurrenceGrid: {
+  modeRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
+  },
+
+  modeButton: {
+    flex: 1,
+    backgroundColor: '#E5E7EB',
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+
+  modeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#374151',
+    textAlign: 'center',
   },
 
   recurrenceButton: {
@@ -1573,25 +1604,32 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
 
-  recurrenceButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
+  infoBox: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 10,
+    padding: 13,
+    marginTop: 12,
+  },
+
+  infoText: {
+    fontSize: 12,
+    lineHeight: 19,
+    color: '#1D4ED8',
   },
 
   warningBox: {
     backgroundColor: '#FFFBEB',
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#FDE68A',
-    borderRadius: 10,
     padding: 14,
     marginTop: 20,
   },
 
   warningText: {
+    color: '#92400E',
     fontSize: 12,
     lineHeight: 19,
-    color: '#92400E',
   },
 
   actionRow: {
@@ -1609,9 +1647,9 @@ const styles = StyleSheet.create({
   },
 
   cancelText: {
+    color: '#374151',
     fontSize: 14,
     fontWeight: '700',
-    color: '#374151',
   },
 
   saveButton: {
@@ -1627,8 +1665,8 @@ const styles = StyleSheet.create({
   },
 
   saveText: {
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '700',
-    color: '#FFFFFF',
   },
 });
