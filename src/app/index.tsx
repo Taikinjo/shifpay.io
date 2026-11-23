@@ -1,5 +1,11 @@
 
-import { useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,9 +18,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
+
 import DateTimePicker, {
   DateTimePickerAndroid,
 } from '@react-native-community/datetimepicker';
+
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -25,8 +34,24 @@ import {
   type Recurrence,
 } from '@/storage/events';
 
+import {
+  DEFAULT_CURRENCY,
+  formatCurrency,
+  loadCurrency,
+  type CurrencyCode,
+} from '@/storage/currency';
+
+import {
+  BREAK_OPTIONS,
+  DEFAULT_WORK_PREFERENCES,
+  calculateNetShiftHours,
+  formatBreakDuration,
+  loadWorkPreferences,
+  type WorkPreferences,
+} from '@/storage/work-preferences';
+
 // -----------------------------------
-// CALENDAR SETTINGS
+// CONSTANTS
 // -----------------------------------
 
 const categoryColors: Record<EventCategory, string> = {
@@ -82,11 +107,17 @@ type PickerField =
   | 'rangeStart'
   | 'rangeEnd';
 
+type BreakChoice = 'default' | number;
+
 // -----------------------------------
-// DATE FUNCTIONS
+// DATE HELPERS
 // -----------------------------------
 
-function getDateKey(year: number, month: number, day: number) {
+function getDateKey(
+  year: number,
+  month: number,
+  day: number
+) {
   const mm = String(month + 1).padStart(2, '0');
   const dd = String(day).padStart(2, '0');
 
@@ -119,9 +150,10 @@ function formatDate(key: string) {
 
 function timeToDate(time: string) {
   const [hours, minutes] = time.split(':').map(Number);
-  const date = new Date();
 
+  const date = new Date();
   date.setHours(hours, minutes, 0, 0);
+
   return date;
 }
 
@@ -132,12 +164,50 @@ function formatTime(time: string) {
   });
 }
 
-function formatMoney(amount: number) {
-  return '$' + amount.toFixed(2);
+function timeToMinutes(time: string) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function getShiftMinutes(start: string, end: string) {
+  const startMinutes = timeToMinutes(start);
+  let endMinutes = timeToMinutes(end);
+
+  // An earlier or equal end time means next day.
+  if (endMinutes <= startMinutes) {
+    endMinutes += 24 * 60;
+  }
+
+  return endMinutes - startMinutes;
+}
+
+function formatHours(hours: number) {
+  const totalMinutes = Math.round(hours * 60);
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const remainingMinutes = totalMinutes % 60;
+
+  return `${wholeHours}h ${remainingMinutes}m`;
 }
 
 // -----------------------------------
-// WORK DATE RANGE FUNCTIONS
+// CURRENCY HELPERS
+// -----------------------------------
+
+function getEventCurrency(
+  event: CalendarEvent
+): CurrencyCode {
+  return event.currency ?? DEFAULT_CURRENCY;
+}
+
+function formatMoney(
+  amount: number,
+  currency: CurrencyCode
+) {
+  return formatCurrency(amount, currency);
+}
+
+// -----------------------------------
+// WORK DATE RANGES
 // -----------------------------------
 
 function getRangeLength(startKey: string, endKey: string) {
@@ -176,7 +246,7 @@ function getWorkDates(
 }
 
 // -----------------------------------
-// RECURRING EVENT FUNCTION
+// RECURRING EVENTS
 // -----------------------------------
 
 function eventOccursOn(
@@ -226,10 +296,11 @@ function eventOccursOn(
 }
 
 // -----------------------------------
-// MAIN CALENDAR SCREEN
+// MAIN SCREEN
 // -----------------------------------
 
 export default function HomeScreen() {
+  // Calendar state
   const [displayDate, setDisplayDate] = useState(
     () => new Date()
   );
@@ -238,18 +309,29 @@ export default function HomeScreen() {
     () => new Date().getDate()
   );
 
-  // Calendar storage
+  // Saved events
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [storageReady, setStorageReady] = useState(false);
   const [storageError, setStorageError] = useState('');
 
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
 
+  // Saved preferences
+  const [currency, setCurrency] = useState<CurrencyCode>(
+    DEFAULT_CURRENCY
+  );
+
+  const [workPreferences, setWorkPreferences] =
+    useState<WorkPreferences>({
+      ...DEFAULT_WORK_PREFERENCES,
+    });
+
   // Popup
   const [modalVisible, setModalVisible] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [breakOpen, setBreakOpen] = useState(false);
 
-  // Event form
+  // Form
   const [eventTitle, setEventTitle] = useState('');
   const [eventCategory, setEventCategory] =
     useState<EventCategory>('work');
@@ -269,14 +351,65 @@ export default function HomeScreen() {
   const [selectedWeekdays, setSelectedWeekdays] =
     useState<number[]>([1, 2, 3, 4, 5]);
 
+  // NEW: Break selection
+  const [breakChoice, setBreakChoice] =
+    useState<BreakChoice>('default');
+
+  const [breakPaid, setBreakPaid] = useState(false);
+
   // Income and Bills
   const [amount, setAmount] = useState('');
   const [recurring, setRecurring] =
     useState<Recurrence>('none');
 
-  // iOS date/time picker
+  // iOS picker
   const [iosPicker, setIosPicker] =
     useState<PickerField | null>(null);
+
+  // -----------------------------------
+  // REFRESH PREFERENCES
+  // -----------------------------------
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      async function refreshPreferences() {
+        try {
+          const [savedCurrency, savedWorkPreferences] =
+            await Promise.all([
+              loadCurrency(),
+              loadWorkPreferences(),
+            ]);
+
+          if (active) {
+            setCurrency(savedCurrency);
+            setWorkPreferences(savedWorkPreferences);
+
+            // Only reset the break form when closed.
+            // This avoids overwriting an active form.
+            if (!modalVisible) {
+              setBreakChoice('default');
+              setBreakPaid(
+                savedWorkPreferences.defaultBreakPaid
+              );
+            }
+          }
+        } catch (error) {
+          console.error(
+            'Failed to load Calendar preferences:',
+            error
+          );
+        }
+      }
+
+      refreshPreferences();
+
+      return () => {
+        active = false;
+      };
+    }, [modalVisible])
+  );
 
   // -----------------------------------
   // LOAD SAVED EVENTS
@@ -298,7 +431,7 @@ export default function HomeScreen() {
 
         if (active) {
           setStorageError(
-            'Unable to load saved events. Restart the app to retry.'
+            'Unable to load saved events. Restart to retry.'
           );
         }
       }
@@ -312,7 +445,7 @@ export default function HomeScreen() {
   }, []);
 
   // -----------------------------------
-  // SAVE EVENTS AFTER CHANGES
+  // SAVE CHANGED EVENTS
   // -----------------------------------
 
   useEffect(() => {
@@ -331,7 +464,7 @@ export default function HomeScreen() {
   }, [events, storageReady]);
 
   // -----------------------------------
-  // MONTH CALCULATIONS
+  // CALENDAR CALCULATIONS
   // -----------------------------------
 
   const year = displayDate.getFullYear();
@@ -363,7 +496,11 @@ export default function HomeScreen() {
     }
   );
 
-  const selectedKey = getDateKey(year, month, selectedDay);
+  const selectedKey = getDateKey(
+    year,
+    month,
+    selectedDay
+  );
 
   const selectedEvents = events.filter((event) =>
     eventOccursOn(event, selectedKey)
@@ -391,11 +528,44 @@ export default function HomeScreen() {
       : [];
 
   // -----------------------------------
+  // NEW: BREAK CALCULATIONS
+  // -----------------------------------
+
+  // Use the saved default unless overridden.
+  const effectiveBreakMinutes =
+    breakChoice === 'default'
+      ? workPreferences.defaultBreakMinutes
+      : breakChoice;
+
+  const grossShiftMinutes = getShiftMinutes(
+    startTime,
+    endTime
+  );
+
+  const breakIsValid =
+    breakPaid ||
+    effectiveBreakMinutes <= grossShiftMinutes;
+
+  const netShiftHours = calculateNetShiftHours(
+    startTime,
+    endTime,
+    effectiveBreakMinutes,
+    breakPaid
+  );
+
+  const defaultBreakLabel = formatBreakDuration(
+    workPreferences.defaultBreakMinutes
+  );
+
+  // -----------------------------------
   // CALENDAR NAVIGATION
   // -----------------------------------
 
   function changeMonth(direction: number) {
-    setDisplayDate(new Date(year, month + direction, 1));
+    setDisplayDate(
+      new Date(year, month + direction, 1)
+    );
+
     setSelectedDay(1);
     setModalVisible(false);
   }
@@ -415,9 +585,15 @@ export default function HomeScreen() {
 
     setSelectedWeekdays([1, 2, 3, 4, 5]);
 
+    // Reset to Settings defaults.
+    setBreakChoice('default');
+    setBreakPaid(workPreferences.defaultBreakPaid);
+    setBreakOpen(false);
+
     setAmount('');
     setRecurring('none');
-    setDropdownOpen(false);
+
+    setCategoryOpen(false);
     setIosPicker(null);
   }
 
@@ -435,7 +611,8 @@ export default function HomeScreen() {
 
   function closeModal() {
     setModalVisible(false);
-    setDropdownOpen(false);
+    setCategoryOpen(false);
+    setBreakOpen(false);
     setIosPicker(null);
   }
 
@@ -448,7 +625,7 @@ export default function HomeScreen() {
   }
 
   // -----------------------------------
-  // DATE AND TIME PICKER
+  // DATE AND TIME PICKERS
   // -----------------------------------
 
   function updatePickerValue(
@@ -471,8 +648,13 @@ export default function HomeScreen() {
       return;
     }
 
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const hours = String(
+      date.getHours()
+    ).padStart(2, '0');
+
+    const minutes = String(
+      date.getMinutes()
+    ).padStart(2, '0');
 
     const time = `${hours}:${minutes}`;
 
@@ -525,7 +707,9 @@ export default function HomeScreen() {
     }
 
     return timeToDate(
-      field === 'startTime' ? startTime : endTime
+      field === 'startTime'
+        ? startTime
+        : endTime
     );
   }
 
@@ -542,10 +726,20 @@ export default function HomeScreen() {
     }
 
     const timestamp = Date.now();
-    const uniqueId = Math.random().toString(36).slice(2);
 
-    // WORK EVENTS
+    const uniqueId = Math.random()
+      .toString(36)
+      .slice(2);
+
+    // WORK SHIFTS
     if (eventCategory === 'work') {
+      if (!breakIsValid) {
+        setFormError(
+          'An unpaid break cannot be longer than the shift.'
+        );
+        return;
+      }
+
       let datesToAdd: string[];
 
       if (workMode === 'single') {
@@ -566,7 +760,9 @@ export default function HomeScreen() {
         datesToAdd = matchingWorkDates;
 
         if (datesToAdd.length === 0) {
-          setFormError('No shifts match the selected days.');
+          setFormError(
+            'No shifts match the selected days.'
+          );
           return;
         }
       }
@@ -577,20 +773,31 @@ export default function HomeScreen() {
           date,
           title,
           category: 'work',
+
           startTime,
           endTime,
+
+          // Save the actual break for each shift.
+          breakMinutes: effectiveBreakMinutes,
+          breakPaid,
+
           recurring: 'none',
+
           ...(notes.trim()
             ? { notes: notes.trim() }
             : {}),
         }));
 
-      setEvents((previous) => [...previous, ...newShifts]);
+      setEvents((previous) => [
+        ...previous,
+        ...newShifts,
+      ]);
+
       resetForm(selectedKey);
       return;
     }
 
-    // INCOME AND BILL EVENTS
+    // FINANCIAL EVENT VALIDATION
     let parsedAmount: number | undefined;
 
     if (
@@ -599,13 +806,20 @@ export default function HomeScreen() {
     ) {
       const value = amount.trim();
 
+      const amountPattern =
+        currency === 'JPY' || currency === 'KRW'
+          ? /^\d+$/
+          : /^\d+(\.\d{1,2})?$/;
+
       if (
-        !/^\d+(\.\d{1,2})?$/.test(value) ||
+        !amountPattern.test(value) ||
         Number(value) <= 0 ||
         !Number.isFinite(Number(value))
       ) {
         setFormError(
-          'Enter a valid amount greater than zero.'
+          currency === 'JPY' || currency === 'KRW'
+            ? 'Enter an amount greater than zero without decimals.'
+            : 'Enter a valid amount greater than zero.'
         );
         return;
       }
@@ -618,20 +832,30 @@ export default function HomeScreen() {
       date: selectedKey,
       title,
       category: eventCategory,
+
       recurring:
         eventCategory === 'income' ||
         eventCategory === 'bill'
           ? recurring
           : 'none',
+
       ...(parsedAmount !== undefined
-        ? { amount: parsedAmount }
+        ? {
+            amount: parsedAmount,
+            currency,
+          }
         : {}),
+
       ...(notes.trim()
         ? { notes: notes.trim() }
         : {}),
     };
 
-    setEvents((previous) => [...previous, newEvent]);
+    setEvents((previous) => [
+      ...previous,
+      newEvent,
+    ]);
+
     resetForm(selectedKey);
   }
 
@@ -647,14 +871,17 @@ export default function HomeScreen() {
     }
 
     if (event.amount !== undefined) {
-      return `${event.title} ${formatMoney(event.amount)}`;
+      return `${event.title} ${formatMoney(
+        event.amount,
+        getEventCurrency(event)
+      )}`;
     }
 
     return event.title;
   }
 
   // -----------------------------------
-  // LOADING SCREEN
+  // INITIAL LOADING SCREEN
   // -----------------------------------
 
   if (!storageReady) {
@@ -680,7 +907,7 @@ export default function HomeScreen() {
   }
 
   // -----------------------------------
-  // CALENDAR UI
+  // CALENDAR SCREEN
   // -----------------------------------
 
   return (
@@ -690,6 +917,7 @@ export default function HomeScreen() {
       >
         <View style={styles.header}>
           <Text style={styles.title}>Shift & Pay</Text>
+
           <Text style={styles.subtitle}>
             Work • Money • Life
           </Text>
@@ -716,7 +944,7 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* Weekdays */}
+        {/* Weekday headings */}
         <View style={styles.weekdays}>
           {weekdays.map((day) => (
             <Text
@@ -728,7 +956,7 @@ export default function HomeScreen() {
           ))}
         </View>
 
-        {/* Calendar grid */}
+        {/* Month grid */}
         <View style={styles.calendarGrid}>
           {calendarDays.map((day, index) => {
             const key =
@@ -796,7 +1024,7 @@ export default function HomeScreen() {
           })}
         </View>
 
-        {/* Category legend */}
+        {/* Legend */}
         <View style={styles.legend}>
           {categories.map((category) => (
             <View
@@ -859,12 +1087,13 @@ export default function HomeScreen() {
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.modalContent}
             >
-              {/* Popup header */}
+              {/* Date header */}
               <View style={styles.modalHeader}>
                 <View>
                   <Text style={styles.modalTitle}>
                     {monthName} {selectedDay}, {year}
                   </Text>
+
                   <Text style={styles.modalSubtitle}>
                     Daily Events
                   </Text>
@@ -912,19 +1141,54 @@ export default function HomeScreen() {
                       {event.category === 'work' &&
                         event.startTime &&
                         event.endTime && (
-                          <Text style={styles.eventDetails}>
-                            {formatTime(event.startTime)}
-                            {' – '}
-                            {formatTime(event.endTime)}
-                            {event.endTime <= event.startTime
-                              ? ' (next day)'
-                              : ''}
-                          </Text>
+                          <>
+                            <Text style={styles.eventDetails}>
+                              {formatTime(event.startTime)}
+                              {' – '}
+                              {formatTime(event.endTime)}
+                              {event.endTime <= event.startTime
+                                ? ' (next day)'
+                                : ''}
+                            </Text>
+
+                            {event.breakMinutes !== undefined ? (
+                              <>
+                                <Text style={styles.eventDetails}>
+                                  Break:{' '}
+                                  {formatBreakDuration(
+                                    event.breakMinutes
+                                  )}
+                                  {event.breakPaid
+                                    ? ' (paid)'
+                                    : ' (unpaid)'}
+                                </Text>
+
+                                <Text style={styles.countedHours}>
+                                  Counted:{' '}
+                                  {formatHours(
+                                    calculateNetShiftHours(
+                                      event.startTime,
+                                      event.endTime,
+                                      event.breakMinutes,
+                                      event.breakPaid ?? false
+                                    )
+                                  )}
+                                </Text>
+                              </>
+                            ) : (
+                              <Text style={styles.eventDetails}>
+                                Break not recorded
+                              </Text>
+                            )}
+                          </>
                         )}
 
                       {event.amount !== undefined && (
                         <Text style={styles.eventDetails}>
-                          {formatMoney(event.amount)}
+                          {formatMoney(
+                            event.amount,
+                            getEventCurrency(event)
+                          )}
                         </Text>
                       )}
 
@@ -952,32 +1216,33 @@ export default function HomeScreen() {
                 ))
               )}
 
-              {/* Add event */}
+              {/* Add event heading */}
               <Text style={styles.sectionTitle}>
                 Add New Event
               </Text>
 
+              {/* Category */}
               <Text style={styles.fieldLabel}>
                 Category
               </Text>
 
-              {/* Category dropdown */}
               <Pressable
                 style={styles.dropdownButton}
-                onPress={() =>
-                  setDropdownOpen(!dropdownOpen)
-                }
+                onPress={() => {
+                  setCategoryOpen(!categoryOpen);
+                  setBreakOpen(false);
+                }}
               >
                 <Text style={styles.dropdownText}>
                   {categoryLabels[eventCategory]}
                 </Text>
 
                 <Text style={styles.dropdownArrow}>
-                  {dropdownOpen ? '⌃' : '⌄'}
+                  {categoryOpen ? '⌃' : '⌄'}
                 </Text>
               </Pressable>
 
-              {dropdownOpen && (
+              {categoryOpen && (
                 <View style={styles.dropdownList}>
                   {categories.map((category) => (
                     <Pressable
@@ -985,7 +1250,7 @@ export default function HomeScreen() {
                       style={styles.dropdownOption}
                       onPress={() => {
                         setEventCategory(category);
-                        setDropdownOpen(false);
+                        setCategoryOpen(false);
                         setFormError('');
                       }}
                     >
@@ -1007,7 +1272,7 @@ export default function HomeScreen() {
                 </View>
               )}
 
-              {/* Event title */}
+              {/* Title */}
               <Text style={styles.fieldLabel}>
                 {eventCategory === 'work'
                   ? 'Shift Name'
@@ -1096,7 +1361,7 @@ export default function HomeScreen() {
                     </View>
                   ) : (
                     <>
-                      {/* Start and end dates */}
+                      {/* Date range */}
                       <View style={styles.timeRow}>
                         <View style={styles.timeColumn}>
                           <Text style={styles.fieldLabel}>
@@ -1133,7 +1398,6 @@ export default function HomeScreen() {
                         </View>
                       </View>
 
-                      {/* Select workdays */}
                       <Text style={styles.fieldLabel}>
                         Days You Work
                       </Text>
@@ -1213,7 +1477,169 @@ export default function HomeScreen() {
                     finishes the next day.
                   </Text>
 
-                  {/* Shift preview */}
+                  {/* -----------------------------------
+                      NEW BREAK DROPDOWN
+                  ----------------------------------- */}
+
+                  <Text style={styles.fieldLabel}>
+                    Break Duration
+                  </Text>
+
+                  <Pressable
+                    style={styles.dropdownButton}
+                    onPress={() => {
+                      setBreakOpen(!breakOpen);
+                      setCategoryOpen(false);
+                    }}
+                  >
+                    <Text style={styles.dropdownText}>
+                      {breakChoice === 'default'
+                        ? `Default (${defaultBreakLabel})`
+                        : formatBreakDuration(breakChoice)}
+                    </Text>
+
+                    <Text style={styles.dropdownArrow}>
+                      {breakOpen ? '⌃' : '⌄'}
+                    </Text>
+                  </Pressable>
+
+                  {breakOpen && (
+                    <View style={styles.dropdownList}>
+                      <Pressable
+                        style={styles.dropdownOption}
+                        onPress={() => {
+                          setBreakChoice('default');
+                          setBreakOpen(false);
+                        }}
+                      >
+                        <Text style={styles.dropdownText}>
+                          Default ({defaultBreakLabel})
+                        </Text>
+
+                        {breakChoice === 'default' && (
+                          <Text style={styles.checkmark}>✓</Text>
+                        )}
+                      </Pressable>
+
+                      {BREAK_OPTIONS.map((option) => (
+                        <Pressable
+                          key={option.minutes}
+                          style={styles.dropdownOption}
+                          onPress={() => {
+                            setBreakChoice(option.minutes);
+                            setBreakOpen(false);
+                          }}
+                        >
+                          <Text style={styles.dropdownText}>
+                            {option.label}
+                          </Text>
+
+                          {breakChoice === option.minutes && (
+                            <Text style={styles.checkmark}>
+                              ✓
+                            </Text>
+                          )}
+                        </Pressable>
+                      ))}
+                    </View>
+                  )}
+
+                  <Text style={styles.hint}>
+                    Uses your Settings default unless
+                    you choose a different duration.
+                  </Text>
+
+                  {/* Paid or unpaid */}
+                  <Text style={styles.fieldLabel}>
+                    Break Type
+                  </Text>
+
+                  <View style={styles.modeRow}>
+                    <Pressable
+                      style={[
+                        styles.modeButton,
+                        !breakPaid && styles.activeMode,
+                      ]}
+                      onPress={() => setBreakPaid(false)}
+                    >
+                      <Text
+                        style={[
+                          styles.modeText,
+                          !breakPaid && styles.activeModeText,
+                        ]}
+                      >
+                        Unpaid
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      style={[
+                        styles.modeButton,
+                        breakPaid && styles.activeMode,
+                      ]}
+                      onPress={() => setBreakPaid(true)}
+                    >
+                      <Text
+                        style={[
+                          styles.modeText,
+                          breakPaid && styles.activeModeText,
+                        ]}
+                      >
+                        Paid
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {/* -----------------------------------
+                      NEW HOURS PREVIEW
+                  ----------------------------------- */}
+
+                  <View style={styles.hoursPreview}>
+                    <Text style={styles.previewLabel}>
+                      SHIFT HOURS
+                    </Text>
+
+                    <View style={styles.hoursRow}>
+                      <Text style={styles.previewDescription}>
+                        Shift duration
+                      </Text>
+                      <Text style={styles.hoursValue}>
+                        {formatHours(grossShiftMinutes / 60)}
+                      </Text>
+                    </View>
+
+                    <View style={styles.hoursRow}>
+                      <Text style={styles.previewDescription}>
+                        Unpaid break
+                      </Text>
+                      <Text style={styles.hoursValue}>
+                        {breakPaid
+                          ? '0 min'
+                          : `${effectiveBreakMinutes} min`}
+                      </Text>
+                    </View>
+
+                    <View style={styles.hoursDivider} />
+
+                    <View style={styles.hoursRow}>
+                      <Text style={styles.netLabel}>
+                        Counted hours
+                      </Text>
+
+                      <Text style={styles.netValue}>
+                        {formatHours(netShiftHours)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {!breakIsValid && (
+                    <Text style={styles.errorText}>
+                      An unpaid break cannot be longer
+                      than the shift.
+                    </Text>
+                  )}
+
+                  {/* Date-range preview */}
                   {workMode === 'range' && (
                     <View style={styles.previewBox}>
                       <Text style={styles.previewLabel}>
@@ -1222,8 +1648,8 @@ export default function HomeScreen() {
 
                       {!validRange ? (
                         <Text style={styles.errorText}>
-                          Select a valid range of up to
-                          366 days.
+                          Select a valid date range of
+                          366 days or less.
                         </Text>
                       ) : (
                         <>
@@ -1243,12 +1669,15 @@ export default function HomeScreen() {
                             {formatTime(endTime)}
                           </Text>
 
+                          <Text style={styles.previewDescription}>
+                            Counted per shift:{' '}
+                            {formatHours(netShiftHours)}
+                          </Text>
+
                           {matchingWorkDates.length > 0 && (
                             <Text style={styles.previewDescription}>
                               First shift:{' '}
-                              {formatDate(
-                                matchingWorkDates[0]
-                              )}
+                              {formatDate(matchingWorkDates[0])}
                             </Text>
                           )}
                         </>
@@ -1259,24 +1688,34 @@ export default function HomeScreen() {
               )}
 
               {/* -----------------------------------
-                  INCOME AND BILLS FORM
+                  INCOME / BILLS FORM
               ----------------------------------- */}
 
               {(eventCategory === 'income' ||
                 eventCategory === 'bill') && (
                 <>
                   <Text style={styles.fieldLabel}>
-                    Amount ($)
+                    Amount ({currency})
                   </Text>
 
                   <TextInput
                     style={styles.input}
-                    placeholder="0.00"
+                    placeholder={
+                      currency === 'JPY' ||
+                      currency === 'KRW'
+                        ? '0'
+                        : '0.00'
+                    }
                     placeholderTextColor="#9CA3AF"
                     keyboardType="decimal-pad"
                     value={amount}
                     onChangeText={setAmount}
                   />
+
+                  <Text style={styles.hint}>
+                    New entries use your preferred
+                    currency from Settings.
+                  </Text>
 
                   <Text style={styles.fieldLabel}>
                     Recurring
@@ -1373,7 +1812,7 @@ export default function HomeScreen() {
                 </Text>
               )}
 
-              {/* Save button */}
+              {/* Save */}
               <Pressable
                 style={styles.addButton}
                 onPress={addEvent}
@@ -1402,29 +1841,35 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F5F7FA',
   },
+
+  scrollContent: {
+    paddingBottom: 30,
+  },
+
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     gap: 16,
   },
-  scrollContent: {
-    paddingBottom: 30,
-  },
+
   header: {
     padding: 20,
     alignItems: 'center',
   },
+
   title: {
     fontSize: 28,
     fontWeight: 'bold',
     color: '#1F2937',
   },
+
   subtitle: {
     fontSize: 14,
     color: '#6B7280',
     marginTop: 5,
   },
+
   monthHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1432,11 +1877,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 15,
   },
+
   monthTitle: {
     fontSize: 22,
     fontWeight: 'bold',
     color: '#1F2937',
   },
+
   arrowButton: {
     width: 40,
     height: 40,
@@ -1445,15 +1892,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   arrowText: {
     fontSize: 30,
     color: '#1F2937',
   },
+
   weekdays: {
     flexDirection: 'row',
     paddingHorizontal: 12,
     marginBottom: 10,
   },
+
   weekdayText: {
     width: '14.2857%',
     fontSize: 13,
@@ -1461,11 +1911,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#6B7280',
   },
+
   calendarGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingHorizontal: 12,
   },
+
   dayCell: {
     width: '14.2857%',
     height: 88,
@@ -1473,11 +1925,13 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: '#D1D5DB',
   },
+
   selectedDay: {
     backgroundColor: '#DBEAFE',
     borderColor: '#2563EB',
     borderWidth: 1.5,
   },
+
   dayNumber: {
     fontSize: 14,
     fontWeight: '600',
@@ -1485,22 +1939,26 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 5,
   },
+
   eventChip: {
     borderRadius: 3,
     paddingHorizontal: 2,
     paddingVertical: 3,
     marginBottom: 3,
   },
+
   eventChipText: {
     fontSize: 9,
     fontWeight: '600',
     color: '#FFFFFF',
   },
+
   moreText: {
     fontSize: 9,
     textAlign: 'center',
     color: '#6B7280',
   },
+
   legend: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1508,61 +1966,73 @@ const styles = StyleSheet.create({
     padding: 15,
     gap: 12,
   },
+
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
+
   legendDot: {
     width: 9,
     height: 9,
     borderRadius: 5,
   },
+
   legendText: {
     fontSize: 11,
     color: '#6B7280',
   },
+
   helperText: {
     textAlign: 'center',
     fontSize: 13,
     color: '#6B7280',
   },
+
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'flex-end',
   },
+
   modalContainer: {
     backgroundColor: '#FFFFFF',
     maxHeight: '85%',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
   },
+
   modalContent: {
     padding: 20,
     paddingBottom: 40,
   },
+
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 25,
   },
+
   modalTitle: {
     fontSize: 23,
     fontWeight: 'bold',
     color: '#1F2937',
   },
+
   modalSubtitle: {
     fontSize: 14,
     color: '#6B7280',
     marginTop: 5,
   },
+
   closeText: {
     fontSize: 23,
     color: '#6B7280',
     padding: 5,
   },
+
   sectionTitle: {
     fontSize: 17,
     fontWeight: 'bold',
@@ -1570,11 +2040,13 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 12,
   },
+
   noEvents: {
     fontSize: 14,
     color: '#6B7280',
     marginBottom: 20,
   },
+
   eventItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1584,29 +2056,42 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
     marginBottom: 10,
   },
+
   eventStripe: {
     width: 5,
     height: 38,
     borderRadius: 3,
   },
+
   eventInfo: {
     flex: 1,
   },
+
   eventName: {
     fontSize: 15,
     fontWeight: '600',
     color: '#1F2937',
   },
+
   eventDetails: {
     fontSize: 12,
     color: '#6B7280',
     marginTop: 4,
   },
+
+  countedHours: {
+    fontSize: 13,
+    color: '#16A34A',
+    fontWeight: '700',
+    marginTop: 5,
+  },
+
   deleteText: {
     fontSize: 13,
     fontWeight: '600',
     color: '#DC2626',
   },
+
   fieldLabel: {
     fontSize: 14,
     fontWeight: '600',
@@ -1614,6 +2099,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 7,
   },
+
   input: {
     borderWidth: 1,
     borderColor: '#D1D5DB',
@@ -1622,6 +2108,7 @@ const styles = StyleSheet.create({
     color: '#1F2937',
     fontSize: 15,
   },
+
   dropdownButton: {
     borderWidth: 1,
     borderColor: '#D1D5DB',
@@ -1629,15 +2116,20 @@ const styles = StyleSheet.create({
     padding: 14,
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
+
   dropdownText: {
-    fontSize: 15,
+    fontSize: 14,
     color: '#1F2937',
+    flexShrink: 1,
   },
+
   dropdownArrow: {
     fontSize: 18,
     color: '#6B7280',
   },
+
   dropdownList: {
     borderWidth: 1,
     borderColor: '#D1D5DB',
@@ -1645,18 +2137,28 @@ const styles = StyleSheet.create({
     marginTop: 5,
     overflow: 'hidden',
   },
+
   dropdownOption: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     padding: 14,
     gap: 10,
     borderBottomWidth: 0.5,
     borderBottomColor: '#E5E7EB',
   },
+
+  checkmark: {
+    fontSize: 18,
+    color: '#16A34A',
+    fontWeight: 'bold',
+  },
+
   modeRow: {
     flexDirection: 'row',
     gap: 10,
   },
+
   modeButton: {
     flex: 1,
     padding: 13,
@@ -1664,34 +2166,42 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
   },
+
   activeMode: {
     backgroundColor: '#2563EB',
   },
+
   modeText: {
     fontSize: 14,
     fontWeight: '600',
     color: '#374151',
   },
+
   activeModeText: {
     color: '#FFFFFF',
   },
+
   singleDayBox: {
     backgroundColor: '#F3F4F6',
     borderRadius: 8,
     padding: 14,
     marginTop: 12,
   },
+
   singleDayText: {
     fontSize: 14,
     color: '#374151',
   },
+
   timeRow: {
     flexDirection: 'row',
     gap: 12,
   },
+
   timeColumn: {
     flex: 1,
   },
+
   timeButton: {
     borderWidth: 1,
     borderColor: '#D1D5DB',
@@ -1701,17 +2211,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 48,
   },
+
   timeText: {
     fontSize: 14,
     fontWeight: '600',
     color: '#1F2937',
     textAlign: 'center',
   },
+
   weekdaySelector: {
     flexDirection: 'row',
     gap: 4,
     marginBottom: 8,
   },
+
   weekdayButton: {
     flex: 1,
     minHeight: 42,
@@ -1720,22 +2233,65 @@ const styles = StyleSheet.create({
     backgroundColor: '#E5E7EB',
     borderRadius: 6,
   },
+
   activeWeekday: {
     backgroundColor: '#2563EB',
   },
+
   weekdayButtonText: {
     fontSize: 11,
     fontWeight: '600',
     color: '#374151',
   },
+
   activeWeekdayText: {
     color: '#FFFFFF',
   },
+
   hint: {
     fontSize: 12,
     color: '#6B7280',
-    marginTop: 10,
+    lineHeight: 18,
+    marginTop: 9,
   },
+
+  hoursPreview: {
+    backgroundColor: '#F0FDF4',
+    borderRadius: 12,
+    padding: 15,
+    marginTop: 18,
+    gap: 10,
+  },
+
+  hoursRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  hoursValue: {
+    fontSize: 13,
+    color: '#374151',
+    fontWeight: '600',
+  },
+
+  hoursDivider: {
+    height: 1,
+    backgroundColor: '#D1D5DB',
+  },
+
+  netLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1F2937',
+  },
+
+  netValue: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#16A34A',
+  },
+
   previewBox: {
     backgroundColor: '#F3F4F6',
     borderRadius: 12,
@@ -1743,58 +2299,71 @@ const styles = StyleSheet.create({
     marginTop: 18,
     gap: 5,
   },
+
   previewLabel: {
     fontSize: 11,
     fontWeight: '700',
     color: '#6B7280',
   },
+
   previewCount: {
     fontSize: 24,
     fontWeight: 'bold',
     color: '#1F2937',
   },
+
   previewDescription: {
     fontSize: 13,
     color: '#6B7280',
   },
+
   recurrenceList: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
+
   recurrenceButton: {
     backgroundColor: '#E5E7EB',
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
+
   activeRecurrence: {
     backgroundColor: '#2563EB',
   },
+
   recurrenceText: {
     fontSize: 13,
     fontWeight: '600',
     color: '#374151',
   },
+
   activeRecurrenceText: {
     color: '#FFFFFF',
   },
+
   notesInput: {
     minHeight: 80,
   },
+
   errorText: {
     fontSize: 13,
     color: '#DC2626',
-    margin: 10,
+    marginVertical: 10,
   },
+
   doneButton: {
     alignItems: 'center',
     padding: 10,
   },
+
   doneText: {
     color: '#2563EB',
     fontWeight: 'bold',
   },
+
   addButton: {
     backgroundColor: '#2563EB',
     borderRadius: 8,
@@ -1802,6 +2371,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
   },
+
   addButtonText: {
     fontSize: 15,
     fontWeight: 'bold',

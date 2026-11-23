@@ -1,5 +1,6 @@
 
 import { useCallback, useMemo, useState } from 'react';
+
 import {
   ActivityIndicator,
   Pressable,
@@ -8,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -15,6 +17,18 @@ import {
   loadEvents,
   type CalendarEvent,
 } from '@/storage/events';
+
+import {
+  CURRENCIES,
+  DEFAULT_CURRENCY,
+  loadCurrency,
+  saveCurrency,
+  type CurrencyCode,
+} from '@/storage/currency';
+
+import {
+  calculateNetShiftHours,
+} from '@/storage/work-preferences';
 
 // -----------------------------------
 // TYPES
@@ -34,47 +48,60 @@ type DashboardSummary = {
 // DATE HELPERS
 // -----------------------------------
 
-function dateKey(date: Date) {
+function dateKey(date: Date): string {
   const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
+
+  const month = String(
+    date.getMonth() + 1
+  ).padStart(2, '0');
+
+  const day = String(
+    date.getDate()
+  ).padStart(2, '0');
 
   return `${year}-${month}-${day}`;
 }
 
-function parseDate(key: string) {
-  const [year, month, day] = key.split('-').map(Number);
+function parseDate(key: string): Date {
+  const [year, month, day] =
+    key.split('-').map(Number);
+
   return new Date(year, month - 1, day, 12);
 }
 
-function addDays(date: Date, amount: number) {
+function addDays(date: Date, amount: number): Date {
   const result = new Date(date);
+
   result.setDate(result.getDate() + amount);
+
   return result;
 }
 
 function getPeriodDates(period: Period) {
   const today = new Date();
 
+  // First and last day of the current month.
   if (period === 'month') {
-    return {
-      start: new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        1,
-        12
-      ),
-      end: new Date(
-        today.getFullYear(),
-        today.getMonth() + 1,
-        0,
-        12
-      ),
-    };
+    const start = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      1,
+      12
+    );
+
+    const end = new Date(
+      today.getFullYear(),
+      today.getMonth() + 1,
+      0,
+      12
+    );
+
+    return { start, end };
   }
 
-  // Week starts on Monday.
+  // Monday through Sunday of the current week.
   const weekday = today.getDay();
+
   const daysSinceMonday =
     weekday === 0 ? 6 : weekday - 1;
 
@@ -85,20 +112,19 @@ function getPeriodDates(period: Period) {
     12
   );
 
-  return {
-    start,
-    end: addDays(start, 6),
-  };
+  const end = addDays(start, 6);
+
+  return { start, end };
 }
 
 // -----------------------------------
-// RECURRING EVENT CHECK
+// RECURRING EVENTS
 // -----------------------------------
 
 function eventOccursOn(
   event: CalendarEvent,
   targetKey: string
-) {
+): boolean {
   if (targetKey < event.date) {
     return false;
   }
@@ -110,6 +136,8 @@ function eventOccursOn(
   const start = parseDate(event.date);
   const target = parseDate(targetKey);
 
+  // Use UTC to avoid daylight-saving problems
+  // when counting days between calendar dates.
   const startUTC = Date.UTC(
     start.getFullYear(),
     start.getMonth(),
@@ -145,24 +173,33 @@ function eventOccursOn(
 // WORK HOURS
 // -----------------------------------
 
-function timeToMinutes(time: string) {
-  const [hours, minutes] = time.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
-function calculateShiftHours(
-  startTime: string,
-  endTime: string
-) {
-  const start = timeToMinutes(startTime);
-  let end = timeToMinutes(endTime);
-
-  // Allow overnight shifts.
-  if (end <= start) {
-    end += 24 * 60;
+function calculateEventHours(
+  event: CalendarEvent
+): number {
+  // Only Work events with valid time strings
+  // can contribute to the hours total.
+  if (
+    event.category !== 'work' ||
+    !event.startTime ||
+    !event.endTime
+  ) {
+    return 0;
   }
 
-  return (end - start) / 60;
+  // Older Work shifts don't have breakMinutes.
+  // Preserve their original gross hours.
+  const breakMinutes = event.breakMinutes ?? 0;
+
+  // A missing breakPaid field means unpaid,
+  // but with zero break minutes this has no effect.
+  const breakPaid = event.breakPaid ?? false;
+
+  return calculateNetShiftHours(
+    event.startTime,
+    event.endTime,
+    breakMinutes,
+    breakPaid
+  );
 }
 
 // -----------------------------------
@@ -174,6 +211,7 @@ function calculateSummary(
   startDate: Date,
   endDate: Date
 ): DashboardSummary {
+  // A Set prevents counting the same workday twice.
   const workedDates = new Set<string>();
 
   let totalHours = 0;
@@ -195,26 +233,26 @@ function calculateSummary(
   const totalDays =
     Math.round((endUTC - startUTC) / 86400000) + 1;
 
+  // Check each calendar date in the selected period.
   for (let i = 0; i < totalDays; i++) {
     const currentDate = addDays(startDate, i);
     const currentKey = dateKey(currentDate);
 
+    // Includes recurring events occurring on this day.
     const dayEvents = events.filter((event) =>
       eventOccursOn(event, currentKey)
     );
 
     for (const event of dayEvents) {
+      // WORK
       if (event.category === 'work') {
         workedDates.add(currentKey);
 
-        if (event.startTime && event.endTime) {
-          totalHours += calculateShiftHours(
-            event.startTime,
-            event.endTime
-          );
-        }
+        // NEW: Use break-adjusted hours.
+        totalHours += calculateEventHours(event);
       }
 
+      // INCOME
       if (
         event.category === 'income' &&
         event.amount !== undefined
@@ -222,6 +260,7 @@ function calculateSummary(
         totalIncome += event.amount;
       }
 
+      // BILLS
       if (
         event.category === 'bill' &&
         event.amount !== undefined
@@ -241,10 +280,10 @@ function calculateSummary(
 }
 
 // -----------------------------------
-// FORMATTING
+// DISPLAY HELPERS
 // -----------------------------------
 
-function formatMoney(amount: number) {
+function formatMoney(amount: number): string {
   const formatted = Math.abs(amount).toLocaleString(
     'en-US',
     {
@@ -258,8 +297,19 @@ function formatMoney(amount: number) {
     : `$${formatted}`;
 }
 
-function formatHours(hours: number) {
-  return `${Number(hours.toFixed(2))} hrs`;
+// Display hours as hours and minutes.
+function formatHours(hours: number): string {
+  const totalMinutes = Math.round(hours * 60);
+
+  const wholeHours = Math.floor(
+    totalMinutes / 60
+  );
+
+  const minutes = totalMinutes % 60;
+
+  return minutes === 0
+    ? `${wholeHours} hrs`
+    : `${wholeHours}h ${minutes}m`;
 }
 
 // -----------------------------------
@@ -267,17 +317,29 @@ function formatHours(hours: number) {
 // -----------------------------------
 
 export default function OverviewScreen() {
+  // Selected reporting period.
   const [period, setPeriod] =
     useState<Period>('month');
 
+  // Saved Calendar events.
   const [events, setEvents] =
     useState<CalendarEvent[]>([]);
 
+  // Saved currency preference.
+  const [currency, setCurrency] =
+    useState<CurrencyCode>(DEFAULT_CURRENCY);
+
+  const [currencyMenuOpen, setCurrencyMenuOpen] =
+    useState(false);
+
+  // Loading and error messages.
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Load fresh calendar data whenever
-  // the user opens the Overview tab.
+  // -----------------------------------
+  // REFRESH SAVED DATA
+  // -----------------------------------
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -287,16 +349,27 @@ export default function OverviewScreen() {
         setError('');
 
         try {
-          const savedEvents = await loadEvents();
+          // Load Calendar and Currency settings together.
+          const [savedEvents, savedCurrency] =
+            await Promise.all([
+              loadEvents(),
+              loadCurrency(),
+            ]);
 
           if (active) {
             setEvents(savedEvents);
+            setCurrency(savedCurrency);
           }
         } catch (err) {
-          console.error('Overview loading error:', err);
+          console.error(
+            'Failed to load Overview:',
+            err
+          );
 
           if (active) {
-            setError('Unable to load calendar events.');
+            setError(
+              'Unable to load your saved data.'
+            );
           }
         } finally {
           if (active) {
@@ -313,15 +386,48 @@ export default function OverviewScreen() {
     }, [])
   );
 
+  // -----------------------------------
+  // SAVE SELECTED CURRENCY
+  // -----------------------------------
+
+  async function selectCurrency(
+    selectedCurrency: CurrencyCode
+  ) {
+    try {
+      await saveCurrency(selectedCurrency);
+
+      setCurrency(selectedCurrency);
+      setCurrencyMenuOpen(false);
+      setError('');
+    } catch (err) {
+      console.error(
+        'Failed to save currency:',
+        err
+      );
+
+      setError(
+        'Unable to save currency preference.'
+      );
+    }
+  }
+
+  // -----------------------------------
+  // REPORTING PERIOD
+  // -----------------------------------
+
   const { start, end } = getPeriodDates(period);
 
+  const startKey = dateKey(start);
+  const endKey = dateKey(end);
+
+  // Calculate totals again when data or
+  // selected reporting period changes.
   const summary = useMemo(
     () => calculateSummary(events, start, end),
     [
       events,
-      period,
-      dateKey(start),
-      dateKey(end),
+      startKey,
+      endKey,
     ]
   );
 
@@ -339,12 +445,18 @@ export default function OverviewScreen() {
           day: 'numeric',
         })}`;
 
-  // Progress bar percentages
+  // -----------------------------------
+  // FINANCIAL PROGRESS BAR
+  // -----------------------------------
+
   const expensePercentage =
     summary.income > 0
       ? Math.min(
           100,
-          (summary.expenses / summary.income) * 100
+          Math.max(
+            0,
+            (summary.expenses / summary.income) * 100
+          )
         )
       : 0;
 
@@ -354,7 +466,7 @@ export default function OverviewScreen() {
       : 0;
 
   // -----------------------------------
-  // LOADING AND ERROR SCREENS
+  // LOADING SCREEN
   // -----------------------------------
 
   if (loading) {
@@ -374,21 +486,6 @@ export default function OverviewScreen() {
     );
   }
 
-  if (error !== '') {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.centered}>
-          <Text style={styles.errorText}>
-            {error}
-          </Text>
-          <Text style={styles.helperText}>
-            Switch tabs and return to retry.
-          </Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   // -----------------------------------
   // OVERVIEW UI
   // -----------------------------------
@@ -398,7 +495,7 @@ export default function OverviewScreen() {
       <ScrollView
         contentContainerStyle={styles.content}
       >
-        {/* Page header */}
+        {/* Page Header */}
         <View style={styles.header}>
           <Text style={styles.title}>
             Overview
@@ -409,7 +506,76 @@ export default function OverviewScreen() {
           </Text>
         </View>
 
-        {/* Month / Week selector */}
+        {/* -----------------------------------
+            CURRENCY SELECTOR
+        ----------------------------------- */}
+
+        <View style={styles.currencySection}>
+          <Text style={styles.currencyLabel}>
+            Display Currency
+          </Text>
+
+          <Pressable
+            style={styles.currencyButton}
+            onPress={() =>
+              setCurrencyMenuOpen(!currencyMenuOpen)
+            }
+          >
+            <Text style={styles.currencyButtonText}>
+              {currency} — {
+                CURRENCIES.find(
+                  (item) => item.code === currency
+                )?.name
+              }
+            </Text>
+
+            <Text style={styles.currencyArrow}>
+              {currencyMenuOpen ? '⌃' : '⌄'}
+            </Text>
+          </Pressable>
+
+          {currencyMenuOpen && (
+            <View style={styles.currencyDropdown}>
+              {CURRENCIES.map((item) => (
+                <Pressable
+                  key={item.code}
+                  style={styles.currencyOption}
+                  onPress={() =>
+                    selectCurrency(item.code)
+                  }
+                >
+                  <Text style={styles.currencyOptionText}>
+                    {item.symbol} {item.code} — {item.name}
+                  </Text>
+
+                  {currency === item.code && (
+                    <Text style={styles.selectedCheck}>
+                      ✓
+                    </Text>
+                  )}
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          <Text style={styles.currencyHint}>
+            Preferred currency for new financial entries.
+            Dashboard money totals are still displayed
+            in USD and do not convert currencies yet.
+          </Text>
+        </View>
+
+        {/* Error Message */}
+        {error !== '' && (
+          <Text style={styles.errorText}>
+            {error}
+          </Text>
+        )}
+
+        {/* -----------------------------------
+            PERIOD SELECTOR
+        ----------------------------------- */}
+
         <View style={styles.periodSelector}>
           <Pressable
             style={[
@@ -454,8 +620,12 @@ export default function OverviewScreen() {
           {periodLabel}
         </Text>
 
-        {/* Four dashboard cards */}
+        {/* -----------------------------------
+            DASHBOARD CARDS
+        ----------------------------------- */}
+
         <View style={styles.cardsGrid}>
+          {/* Days Worked */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               Days Worked
@@ -470,20 +640,26 @@ export default function OverviewScreen() {
             </Text>
           </View>
 
+          {/* Hours Worked */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               Hours Worked
             </Text>
 
-            <Text style={styles.cardValue}>
+            <Text
+              style={styles.cardValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
               {formatHours(summary.hoursWorked)}
             </Text>
 
             <Text style={styles.cardHint}>
-              Scheduled hours
+              After unpaid breaks
             </Text>
           </View>
 
+          {/* Income */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               Total Income
@@ -505,6 +681,7 @@ export default function OverviewScreen() {
             </Text>
           </View>
 
+          {/* Expenses */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               Total Expenses
@@ -527,7 +704,10 @@ export default function OverviewScreen() {
           </View>
         </View>
 
-        {/* Money remaining */}
+        {/* -----------------------------------
+            MONEY REMAINING
+        ----------------------------------- */}
+
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>
             EXPECTED MONEY REMAINING
@@ -543,6 +723,8 @@ export default function OverviewScreen() {
                     : '#DC2626',
               },
             ]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
           >
             {formatMoney(summary.remaining)}
           </Text>
@@ -551,7 +733,7 @@ export default function OverviewScreen() {
             Income minus expenses
           </Text>
 
-          {/* Financial progress bar */}
+          {/* Progress Bar */}
           {summary.income > 0 ? (
             <View style={styles.progressTrack}>
               <View
@@ -580,9 +762,11 @@ export default function OverviewScreen() {
             </View>
           )}
 
+          {/* Legend */}
           <View style={styles.progressLegend}>
             <View style={styles.legendItem}>
               <View style={styles.orangeDot} />
+
               <Text style={styles.legendText}>
                 Expenses
               </Text>
@@ -590,6 +774,7 @@ export default function OverviewScreen() {
 
             <View style={styles.legendItem}>
               <View style={styles.greenDot} />
+
               <Text style={styles.legendText}>
                 Remaining
               </Text>
@@ -605,10 +790,12 @@ export default function OverviewScreen() {
             )}
         </View>
 
+        {/* Footer */}
         <Text style={styles.footerNote}>
-          This overview uses scheduled shifts
-          and expected payments saved in your
-          calendar. Actual amounts may differ.
+          Work totals use saved shift times and breaks.
+          Financial totals are estimates. Transactions
+          in different currencies must not be treated
+          as a reliable combined balance.
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -624,10 +811,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F5F7FA',
   },
+
   content: {
     padding: 20,
     paddingBottom: 40,
   },
+
   centered: {
     flex: 1,
     alignItems: 'center',
@@ -635,19 +824,97 @@ const styles = StyleSheet.create({
     padding: 24,
     gap: 15,
   },
+
   header: {
     marginBottom: 25,
   },
+
   title: {
     fontSize: 28,
     fontWeight: 'bold',
     color: '#1F2937',
   },
+
   subtitle: {
     fontSize: 14,
     color: '#6B7280',
     marginTop: 5,
   },
+
+  // Currency Selector
+
+  currencySection: {
+    marginBottom: 20,
+  },
+
+  currencyLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#374151',
+    marginBottom: 8,
+  },
+
+  currencyButton: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    padding: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  currencyButtonText: {
+    fontSize: 14,
+    color: '#1F2937',
+    flexShrink: 1,
+  },
+
+  currencyArrow: {
+    fontSize: 18,
+    color: '#6B7280',
+  },
+
+  currencyDropdown: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 10,
+    marginTop: 5,
+    overflow: 'hidden',
+  },
+
+  currencyOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 14,
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#E5E7EB',
+  },
+
+  currencyOptionText: {
+    fontSize: 14,
+    color: '#374151',
+    flexShrink: 1,
+  },
+
+  selectedCheck: {
+    fontSize: 18,
+    color: '#16A34A',
+    fontWeight: 'bold',
+  },
+
+  currencyHint: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 8,
+    lineHeight: 18,
+  },
+
+  // Period Selector
+
   periodSelector: {
     flexDirection: 'row',
     backgroundColor: '#E5E7EB',
@@ -655,34 +922,43 @@ const styles = StyleSheet.create({
     padding: 4,
     marginBottom: 12,
   },
+
   periodButton: {
     flex: 1,
     padding: 12,
     alignItems: 'center',
     borderRadius: 8,
   },
+
   activePeriod: {
     backgroundColor: '#2563EB',
   },
+
   periodText: {
     fontSize: 14,
     fontWeight: '600',
     color: '#4B5563',
   },
+
   activePeriodText: {
     color: '#FFFFFF',
   },
+
   periodLabel: {
     fontSize: 13,
     color: '#6B7280',
     marginBottom: 20,
     textAlign: 'center',
   },
+
+  // Dashboard Cards
+
   cardsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
   },
+
   card: {
     width: '48%',
     flexGrow: 1,
@@ -694,32 +970,41 @@ const styles = StyleSheet.create({
     minHeight: 145,
     justifyContent: 'space-between',
   },
+
   cardLabel: {
     fontSize: 13,
     color: '#6B7280',
     fontWeight: '500',
   },
+
   cardValue: {
     fontSize: 26,
     fontWeight: 'bold',
     color: '#1F2937',
     marginVertical: 12,
   },
+
   moneyValue: {
     fontSize: 24,
     fontWeight: 'bold',
     marginVertical: 12,
   },
+
   incomeText: {
     color: '#16A34A',
   },
+
   expenseText: {
     color: '#DC2626',
   },
+
   cardHint: {
     fontSize: 11,
     color: '#9CA3AF',
   },
+
+  // Balance Card
+
   balanceCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 15,
@@ -728,22 +1013,28 @@ const styles = StyleSheet.create({
     padding: 20,
     marginTop: 20,
   },
+
   balanceLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: '#6B7280',
   },
+
   balanceValue: {
     fontSize: 32,
     fontWeight: 'bold',
     marginTop: 10,
   },
+
   balanceDescription: {
     fontSize: 13,
     color: '#6B7280',
     marginTop: 5,
     marginBottom: 20,
   },
+
+  // Financial Progress
+
   progressTrack: {
     height: 12,
     backgroundColor: '#E5E7EB',
@@ -751,55 +1042,66 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     flexDirection: 'row',
   },
+
   expenseProgress: {
     height: '100%',
     backgroundColor: '#EA580C',
   },
+
   remainingProgress: {
     height: '100%',
     backgroundColor: '#16A34A',
   },
+
   emptyProgress: {
     padding: 12,
     backgroundColor: '#F3F4F6',
     borderRadius: 8,
   },
+
   emptyProgressText: {
     color: '#6B7280',
     fontSize: 12,
     textAlign: 'center',
   },
+
   progressLegend: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 15,
   },
+
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
+
   orangeDot: {
     width: 9,
     height: 9,
     backgroundColor: '#EA580C',
     borderRadius: 5,
   },
+
   greenDot: {
     width: 9,
     height: 9,
     backgroundColor: '#16A34A',
     borderRadius: 5,
   },
+
   legendText: {
     fontSize: 12,
     color: '#6B7280',
   },
+
   warningText: {
     color: '#DC2626',
     fontSize: 12,
     marginTop: 15,
   },
+
   footerNote: {
     color: '#9CA3AF',
     fontSize: 12,
@@ -807,13 +1109,15 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 25,
   },
+
   helperText: {
     fontSize: 14,
     color: '#6B7280',
   },
+
   errorText: {
-    fontSize: 15,
+    fontSize: 13,
     color: '#DC2626',
-    textAlign: 'center',
+    marginBottom: 15,
   },
 });

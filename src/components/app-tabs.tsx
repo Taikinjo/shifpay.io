@@ -1,25 +1,10 @@
 
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
 
-import { Colors } from '@/constants/theme';
-
-export default function AppTabs() {
-  const scheme = useColorScheme();
-
-  const colors = Colors[
-    scheme === 'dark' ? 'dark' : 'light'
-  ];
-
+export function AppTabs() {
   return (
-    <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{
-        selected: { color: colors.text },
-      }}
-    >
-      {/* Calendar Tab */}
+    <NativeTabs>
+      {/* Calendar */}
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>
           Calendar
@@ -27,45 +12,43 @@ export default function AppTabs() {
 
         <NativeTabs.Trigger.Icon
           src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
         />
       </NativeTabs.Trigger>
 
-      {/* Work Tab */}
+      {/* Overview */}
       <NativeTabs.Trigger name="work">
         <NativeTabs.Trigger.Label>
-          Work
+          Overview
         </NativeTabs.Trigger.Label>
 
         <NativeTabs.Trigger.Icon
           src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
         />
       </NativeTabs.Trigger>
 
-      {/* Income Tab */}
+      {/* Finances */}
       <NativeTabs.Trigger name="income">
         <NativeTabs.Trigger.Label>
-          Income
+          Finances
         </NativeTabs.Trigger.Label>
 
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
+          src={require('@/assets/images/tabIcons/home.png')}
         />
       </NativeTabs.Trigger>
 
-      {/* Bills Tab */}
+      {/* Settings */}
       <NativeTabs.Trigger name="bills">
         <NativeTabs.Trigger.Label>
-          Bills
+          Settings
         </NativeTabs.Trigger.Label>
 
         <NativeTabs.Trigger.Icon
           src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
         />
       </NativeTabs.Trigger>
     </NativeTabs>
   );
 }
+
+export default AppTabs;
