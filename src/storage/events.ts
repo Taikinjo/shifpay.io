@@ -25,29 +25,45 @@ export type CalendarEvent = {
   title: string;
   category: EventCategory;
 
-  // Work shift details
+  // Work shifts
   startTime?: string;
   endTime?: string;
-
-  // New break details
   breakMinutes?: number;
   breakPaid?: boolean;
 
-  // Financial details
+  // Financial information
   amount?: number;
   currency?: CurrencyCode;
 
-  // Other event details
+  // Scheduling
   recurring: Recurrence;
+
+  // Additional information
   notes?: string;
+
+  // -----------------------------------
+  // NEW: RECURRING EVENT EXCEPTIONS
+  // -----------------------------------
+
+  // Dates that should no longer use
+  // the original recurring event.
+  excludedDates?: string[];
+
+  // If this is an individual occurrence
+  // override, this identifies its parent.
+  seriesId?: string;
+
+  // The date this occurrence originally
+  // belonged to in its recurring series.
+  originalOccurrenceDate?: string;
 };
 
 // -----------------------------------
 // STORAGE
 // -----------------------------------
 
-// Keep the original storage key so existing
-// calendar events are not intentionally reset.
+// Keep the existing key so we do not
+// erase previously saved events.
 const STORAGE_KEY =
   '@shift-and-pay/calendar-events-v1';
 
