@@ -47,11 +47,8 @@ export default function SettingsScreen() {
     });
 
   // Dropdown visibility
-  const [currencyOpen, setCurrencyOpen] =
-    useState(false);
-
-  const [breakOpen, setBreakOpen] =
-    useState(false);
+  const [breakOpen, setBreakOpen] = useState(false);
+  const [currencyOpen, setCurrencyOpen] = useState(false);
 
   // Loading and saving
   const [loading, setLoading] = useState(true);

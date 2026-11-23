@@ -415,34 +415,49 @@ export default function HomeScreen() {
   // LOAD SAVED EVENTS
   // -----------------------------------
 
-  useEffect(() => {
+  
+useFocusEffect(
+  useCallback(() => {
     let active = true;
 
-    async function restoreEvents() {
+    async function refreshCalendarEvents() {
       try {
         const savedEvents = await loadEvents();
 
         if (active) {
+          // Update the Calendar with the latest
+          // events saved by any other tab.
           setEvents(savedEvents);
+
+          // Allow the Calendar to display.
           setStorageReady(true);
+
+          // Clear previous loading errors.
+          setStorageError('');
         }
       } catch (error) {
-        console.error('Loading events failed:', error);
+        console.error(
+          'Failed to refresh Calendar events:',
+          error
+        );
 
         if (active) {
           setStorageError(
-            'Unable to load saved events. Restart to retry.'
+            'Unable to refresh saved events.'
           );
         }
       }
     }
 
-    restoreEvents();
+    refreshCalendarEvents();
 
+    // Stop outdated loading requests from
+    // updating the screen after leaving the tab.
     return () => {
       active = false;
     };
-  }, []);
+  }, [])
+);
 
   // -----------------------------------
   // SAVE CHANGED EVENTS
