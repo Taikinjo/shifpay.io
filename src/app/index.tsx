@@ -8,6 +8,7 @@ import {
 
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -25,6 +26,8 @@ import DateTimePicker, {
 
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import WorkShiftEditor from '@/components/work-shift-editor';
 
 import {
   loadEvents,
@@ -52,7 +55,13 @@ import {
 
 import {
   eventOccursOnDate,
+  getOccurrencesOnDate,
 } from '@/storage/recurring-events';
+
+import {
+  deleteEntireSeries,
+  deleteSingleOccurrence,
+} from '@/storage/event-deletion';
 
 // -----------------------------------
 // CONSTANTS
@@ -121,21 +130,29 @@ function getDateKey(
   year: number,
   month: number,
   day: number
-) {
+): string {
   const mm = String(month + 1).padStart(2, '0');
   const dd = String(day).padStart(2, '0');
 
   return `${year}-${mm}-${dd}`;
 }
 
-function parseDateKey(key: string) {
-  const [year, month, day] = key.split('-').map(Number);
+function parseDateKey(key: string): Date {
+  const [year, month, day] =
+    key.split('-').map(Number);
+
   return new Date(year, month - 1, day, 12);
 }
 
-function addDays(key: string, amount: number) {
+function addDays(
+  key: string,
+  amount: number
+): string {
   const date = parseDateKey(key);
-  date.setDate(date.getDate() + amount);
+
+  date.setDate(
+    date.getDate() + amount
+  );
 
   return getDateKey(
     date.getFullYear(),
@@ -144,51 +161,76 @@ function addDays(key: string, amount: number) {
   );
 }
 
-function formatDate(key: string) {
-  return parseDateKey(key).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+function formatDate(key: string): string {
+  return parseDateKey(key).toLocaleDateString(
+    'en-US',
+    {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }
+  );
 }
 
-function timeToDate(time: string) {
-  const [hours, minutes] = time.split(':').map(Number);
+function timeToDate(time: string): Date {
+  const [hours, minutes] =
+    time.split(':').map(Number);
 
   const date = new Date();
-  date.setHours(hours, minutes, 0, 0);
+
+  date.setHours(
+    hours,
+    minutes,
+    0,
+    0
+  );
 
   return date;
 }
 
-function formatTime(time: string) {
-  return timeToDate(time).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+function formatTime(time: string): string {
+  return timeToDate(time).toLocaleTimeString(
+    'en-US',
+    {
+      hour: 'numeric',
+      minute: '2-digit',
+    }
+  );
 }
 
-function timeToMinutes(time: string) {
-  const [hours, minutes] = time.split(':').map(Number);
+function timeToMinutes(time: string): number {
+  const [hours, minutes] =
+    time.split(':').map(Number);
+
   return hours * 60 + minutes;
 }
 
-function getShiftMinutes(start: string, end: string) {
-  const startMinutes = timeToMinutes(start);
-  let endMinutes = timeToMinutes(end);
+function getShiftMinutes(
+  start: string,
+  end: string
+): number {
+  const startMinutes =
+    timeToMinutes(start);
 
-  // An earlier or equal end time means next day.
+  let endMinutes =
+    timeToMinutes(end);
+
   if (endMinutes <= startMinutes) {
-    endMinutes += 24 * 60;
+    endMinutes += 1440;
   }
 
   return endMinutes - startMinutes;
 }
 
-function formatHours(hours: number) {
-  const totalMinutes = Math.round(hours * 60);
-  const wholeHours = Math.floor(totalMinutes / 60);
-  const remainingMinutes = totalMinutes % 60;
+function formatHours(hours: number): string {
+  const totalMinutes =
+    Math.round(hours * 60);
+
+  const wholeHours =
+    Math.floor(totalMinutes / 60);
+
+  const remainingMinutes =
+    totalMinutes % 60;
 
   return `${wholeHours}h ${remainingMinutes}m`;
 }
@@ -206,7 +248,7 @@ function getEventCurrency(
 function formatMoney(
   amount: number,
   currency: CurrencyCode
-) {
+): string {
   return formatCurrency(amount, currency);
 }
 
@@ -214,24 +256,45 @@ function formatMoney(
 // WORK DATE RANGES
 // -----------------------------------
 
-function getRangeLength(startKey: string, endKey: string) {
-  const [sy, sm, sd] = startKey.split('-').map(Number);
-  const [ey, em, ed] = endKey.split('-').map(Number);
+function getRangeLength(
+  startKey: string,
+  endKey: string
+): number {
+  const [sy, sm, sd] =
+    startKey.split('-').map(Number);
 
-  const start = Date.UTC(sy, sm - 1, sd);
-  const end = Date.UTC(ey, em - 1, ed);
+  const [ey, em, ed] =
+    endKey.split('-').map(Number);
 
-  return Math.round((end - start) / 86400000) + 1;
+  const start = Date.UTC(
+    sy,
+    sm - 1,
+    sd
+  );
+
+  const end = Date.UTC(
+    ey,
+    em - 1,
+    ed
+  );
+
+  return Math.round(
+    (end - start) / 86400000
+  ) + 1;
 }
 
 function getWorkDates(
   startKey: string,
   endKey: string,
   selectedWeekdays: number[]
-) {
-  const length = getRangeLength(startKey, endKey);
+): string[] {
+  const length =
+    getRangeLength(startKey, endKey);
 
-  if (length < 1 || length > 366) {
+  if (
+    length < 1 ||
+    length > 366
+  ) {
     return [];
   }
 
@@ -241,7 +304,11 @@ function getWorkDates(
     const key = addDays(startKey, i);
     const date = parseDateKey(key);
 
-    if (selectedWeekdays.includes(date.getDay())) {
+    if (
+      selectedWeekdays.includes(
+        date.getDay()
+      )
+    ) {
       result.push(key);
     }
   }
@@ -269,70 +336,133 @@ function eventOccursOn(
 
 export default function HomeScreen() {
   // Calendar state
-  const [displayDate, setDisplayDate] = useState(
-    () => new Date()
-  );
+  const [displayDate, setDisplayDate] =
+    useState(() => new Date());
 
-  const [selectedDay, setSelectedDay] = useState(
-    () => new Date().getDate()
-  );
+  const [selectedDay, setSelectedDay] =
+    useState(
+      () => new Date().getDate()
+    );
 
   // Saved events
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [storageReady, setStorageReady] = useState(false);
-  const [storageError, setStorageError] = useState('');
+  const [events, setEvents] =
+    useState<CalendarEvent[]>([]);
 
-  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const [storageReady, setStorageReady] =
+    useState(false);
+
+  const [storageError, setStorageError] =
+    useState('');
+
+  const saveQueue =
+    useRef<Promise<void>>(
+      Promise.resolve()
+    );
+
+  // Skip saving events that were merely
+  // reloaded from another screen.
+  const skipNextSave = useRef(true);
 
   // Saved preferences
-  const [currency, setCurrency] = useState<CurrencyCode>(
-    DEFAULT_CURRENCY
-  );
+  const [currency, setCurrency] =
+    useState<CurrencyCode>(
+      DEFAULT_CURRENCY
+    );
 
-  const [workPreferences, setWorkPreferences] =
-    useState<WorkPreferences>({
-      ...DEFAULT_WORK_PREFERENCES,
-    });
+  const [
+    workPreferences,
+    setWorkPreferences,
+  ] = useState<WorkPreferences>({
+    ...DEFAULT_WORK_PREFERENCES,
+  });
 
-  // Popup
-  const [modalVisible, setModalVisible] = useState(false);
-  const [categoryOpen, setCategoryOpen] = useState(false);
-  const [breakOpen, setBreakOpen] = useState(false);
+  // Day popup
+  const [
+    modalVisible,
+    setModalVisible,
+  ] = useState(false);
 
-  // Form
-  const [eventTitle, setEventTitle] = useState('');
-  const [eventCategory, setEventCategory] =
-    useState<EventCategory>('work');
-  const [notes, setNotes] = useState('');
-  const [formError, setFormError] = useState('');
+  const [
+    categoryOpen,
+    setCategoryOpen,
+  ] = useState(false);
+
+  const [
+    breakOpen,
+    setBreakOpen,
+  ] = useState(false);
+
+  // Work shift editor
+  const [
+    shiftToEdit,
+    setShiftToEdit,
+  ] = useState<CalendarEvent | null>(null);
+
+  // Event form
+  const [eventTitle, setEventTitle] =
+    useState('');
+
+  const [
+    eventCategory,
+    setEventCategory,
+  ] = useState<EventCategory>('work');
+
+  const [notes, setNotes] =
+    useState('');
+
+  const [formError, setFormError] =
+    useState('');
 
   // Work scheduling
-  const [workMode, setWorkMode] =
-    useState<WorkMode>('single');
+  const [
+    workMode,
+    setWorkMode,
+  ] = useState<WorkMode>('single');
 
-  const [startTime, setStartTime] = useState('08:00');
-  const [endTime, setEndTime] = useState('17:00');
+  const [startTime, setStartTime] =
+    useState('08:00');
 
-  const [rangeStart, setRangeStart] = useState('');
-  const [rangeEnd, setRangeEnd] = useState('');
+  const [endTime, setEndTime] =
+    useState('17:00');
 
-  const [selectedWeekdays, setSelectedWeekdays] =
-    useState<number[]>([1, 2, 3, 4, 5]);
+  const [rangeStart, setRangeStart] =
+    useState('');
 
-  // NEW: Break selection
-  const [breakChoice, setBreakChoice] =
-    useState<BreakChoice>('default');
+  const [rangeEnd, setRangeEnd] =
+    useState('');
 
-  const [breakPaid, setBreakPaid] = useState(false);
+  const [
+    selectedWeekdays,
+    setSelectedWeekdays,
+  ] = useState<number[]>([
+    1, 2, 3, 4, 5,
+  ]);
 
-  // Income and Bills
-  const [amount, setAmount] = useState('');
-  const [recurring, setRecurring] =
-    useState<Recurrence>('none');
+  // Break settings for new shifts
+  const [
+    breakChoice,
+    setBreakChoice,
+  ] = useState<BreakChoice>('default');
+
+  const [
+    breakPaid,
+    setBreakPaid,
+  ] = useState(false);
+
+  // Income and bills
+  const [amount, setAmount] =
+    useState('');
+
+  const [
+    recurring,
+    setRecurring,
+  ] = useState<Recurrence>('none');
 
   // iOS picker
-  const [iosPicker, setIosPicker] =
-    useState<PickerField | null>(null);
+  const [
+    iosPicker,
+    setIosPicker,
+  ] = useState<PickerField | null>(null);
 
   // -----------------------------------
   // REFRESH PREFERENCES
@@ -344,24 +474,31 @@ export default function HomeScreen() {
 
       async function refreshPreferences() {
         try {
-          const [savedCurrency, savedWorkPreferences] =
-            await Promise.all([
-              loadCurrency(),
-              loadWorkPreferences(),
-            ]);
+          const [
+            savedCurrency,
+            savedWorkPreferences,
+          ] = await Promise.all([
+            loadCurrency(),
+            loadWorkPreferences(),
+          ]);
 
-          if (active) {
-            setCurrency(savedCurrency);
-            setWorkPreferences(savedWorkPreferences);
+          if (!active) {
+            return;
+          }
 
-            // Only reset the break form when closed.
-            // This avoids overwriting an active form.
-            if (!modalVisible) {
-              setBreakChoice('default');
-              setBreakPaid(
-                savedWorkPreferences.defaultBreakPaid
-              );
-            }
+          setCurrency(savedCurrency);
+
+          setWorkPreferences(
+            savedWorkPreferences
+          );
+
+          if (!modalVisible) {
+            setBreakChoice('default');
+
+            setBreakPaid(
+              savedWorkPreferences
+                .defaultBreakPaid
+            );
           }
         } catch (error) {
           console.error(
@@ -380,55 +517,55 @@ export default function HomeScreen() {
   );
 
   // -----------------------------------
-  // LOAD SAVED EVENTS
+  // LOAD AND REFRESH EVENTS
   // -----------------------------------
 
-  
-useFocusEffect(
-  useCallback(() => {
-    let active = true;
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-    async function refreshCalendarEvents() {
-      try {
-        const savedEvents = await loadEvents();
+      async function refreshCalendarEvents() {
+        try {
+          // Let any pending local saves finish
+          // before reading shared storage.
+          await saveQueue.current;
 
-        if (active) {
-          // Update the Calendar with the latest
-          // events saved by any other tab.
+          const savedEvents =
+            await loadEvents();
+
+          if (!active) {
+            return;
+          }
+
+          skipNextSave.current = true;
+
           setEvents(savedEvents);
-
-          // Allow the Calendar to display.
           setStorageReady(true);
-
-          // Clear previous loading errors.
           setStorageError('');
-        }
-      } catch (error) {
-        console.error(
-          'Failed to refresh Calendar events:',
-          error
-        );
-
-        if (active) {
-          setStorageError(
-            'Unable to refresh saved events.'
+        } catch (error) {
+          console.error(
+            'Failed to refresh Calendar:',
+            error
           );
+
+          if (active) {
+            setStorageError(
+              'Unable to refresh saved events.'
+            );
+          }
         }
       }
-    }
 
-    refreshCalendarEvents();
+      refreshCalendarEvents();
 
-    // Stop outdated loading requests from
-    // updating the screen after leaving the tab.
-    return () => {
-      active = false;
-    };
-  }, [])
-);
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
 
   // -----------------------------------
-  // SAVE CHANGED EVENTS
+  // SAVE EVENTS
   // -----------------------------------
 
   useEffect(() => {
@@ -436,13 +573,28 @@ useFocusEffect(
       return;
     }
 
+    // Reloading existing events should
+    // not trigger another storage write.
+    if (skipNextSave.current) {
+      skipNextSave.current = false;
+      return;
+    }
+
     saveQueue.current = saveQueue.current
       .catch(() => {})
       .then(() => saveEvents(events))
-      .then(() => setStorageError(''))
+      .then(() => {
+        setStorageError('');
+      })
       .catch((error) => {
-        console.error('Saving events failed:', error);
-        setStorageError('Could not save the latest changes.');
+        console.error(
+          'Saving Calendar events failed:',
+          error
+        );
+
+        setStorageError(
+          'Could not save the latest changes.'
+        );
       });
   }, [events, storageReady]);
 
@@ -450,44 +602,65 @@ useFocusEffect(
   // CALENDAR CALCULATIONS
   // -----------------------------------
 
-  const year = displayDate.getFullYear();
-  const month = displayDate.getMonth();
+  const year =
+    displayDate.getFullYear();
 
-  const monthName = displayDate.toLocaleString('en-US', {
-    month: 'long',
-  });
+  const month =
+    displayDate.getMonth();
 
-  const daysInMonth = new Date(
-    year,
-    month + 1,
-    0
-  ).getDate();
+  const monthName =
+    displayDate.toLocaleString(
+      'en-US',
+      { month: 'long' }
+    );
 
-  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth =
+    new Date(
+      year,
+      month + 1,
+      0
+    ).getDate();
+
+  const firstDay =
+    new Date(
+      year,
+      month,
+      1
+    ).getDay();
 
   const totalCells =
-    Math.ceil((firstDay + daysInMonth) / 7) * 7;
+    Math.ceil(
+      (firstDay + daysInMonth) / 7
+    ) * 7;
 
   const calendarDays = Array.from(
     { length: totalCells },
     (_, index) => {
-      const day = index - firstDay + 1;
+      const day =
+        index - firstDay + 1;
 
-      return day >= 1 && day <= daysInMonth
+      return day >= 1 &&
+        day <= daysInMonth
         ? day
         : null;
     }
   );
 
-  const selectedKey = getDateKey(
-    year,
-    month,
-    selectedDay
-  );
+  const selectedKey =
+    getDateKey(
+      year,
+      month,
+      selectedDay
+    );
 
-  const selectedEvents = events.filter((event) =>
-    eventOccursOn(event, selectedKey)
-  );
+  // Shared recurrence logic ensures that
+  // customized occurrences and excluded
+  // dates are represented correctly.
+  const selectedEvents =
+    getOccurrencesOnDate(
+      events,
+      selectedKey
+    );
 
   // -----------------------------------
   // WORK RANGE PREVIEW
@@ -495,14 +668,19 @@ useFocusEffect(
 
   const rangeLength =
     rangeStart && rangeEnd
-      ? getRangeLength(rangeStart, rangeEnd)
+      ? getRangeLength(
+          rangeStart,
+          rangeEnd
+        )
       : 0;
 
   const validRange =
-    rangeLength >= 1 && rangeLength <= 366;
+    rangeLength >= 1 &&
+    rangeLength <= 366;
 
   const matchingWorkDates =
-    workMode === 'range' && validRange
+    workMode === 'range' &&
+    validRange
       ? getWorkDates(
           rangeStart,
           rangeEnd,
@@ -511,49 +689,62 @@ useFocusEffect(
       : [];
 
   // -----------------------------------
-  // NEW: BREAK CALCULATIONS
+  // BREAK CALCULATIONS
   // -----------------------------------
 
-  // Use the saved default unless overridden.
   const effectiveBreakMinutes =
     breakChoice === 'default'
-      ? workPreferences.defaultBreakMinutes
+      ? workPreferences
+          .defaultBreakMinutes
       : breakChoice;
 
-  const grossShiftMinutes = getShiftMinutes(
-    startTime,
-    endTime
-  );
+  const grossShiftMinutes =
+    getShiftMinutes(
+      startTime,
+      endTime
+    );
 
   const breakIsValid =
     breakPaid ||
-    effectiveBreakMinutes <= grossShiftMinutes;
+    effectiveBreakMinutes <=
+      grossShiftMinutes;
 
-  const netShiftHours = calculateNetShiftHours(
-    startTime,
-    endTime,
-    effectiveBreakMinutes,
-    breakPaid
-  );
+  const netShiftHours =
+    calculateNetShiftHours(
+      startTime,
+      endTime,
+      effectiveBreakMinutes,
+      breakPaid
+    );
 
-  const defaultBreakLabel = formatBreakDuration(
-    workPreferences.defaultBreakMinutes
-  );
+  const defaultBreakLabel =
+    formatBreakDuration(
+      workPreferences
+        .defaultBreakMinutes
+    );
 
   // -----------------------------------
   // CALENDAR NAVIGATION
   // -----------------------------------
 
-  function changeMonth(direction: number) {
+  function changeMonth(
+    direction: number
+  ) {
     setDisplayDate(
-      new Date(year, month + direction, 1)
+      new Date(
+        year,
+        month + direction,
+        1
+      )
     );
 
     setSelectedDay(1);
     setModalVisible(false);
   }
 
-  function resetForm(dateKey: string) {
+  function resetForm(
+    dateKey: string
+  ) {
     setEventTitle('');
     setEventCategory('work');
     setNotes('');
@@ -564,13 +755,22 @@ useFocusEffect(
     setEndTime('17:00');
 
     setRangeStart(dateKey);
-    setRangeEnd(addDays(dateKey, 6));
 
-    setSelectedWeekdays([1, 2, 3, 4, 5]);
+    setRangeEnd(
+      addDays(dateKey, 6)
+    );
 
-    // Reset to Settings defaults.
+    setSelectedWeekdays([
+      1, 2, 3, 4, 5,
+    ]);
+
     setBreakChoice('default');
-    setBreakPaid(workPreferences.defaultBreakPaid);
+
+    setBreakPaid(
+      workPreferences
+        .defaultBreakPaid
+    );
+
     setBreakOpen(false);
 
     setAmount('');
@@ -585,7 +785,12 @@ useFocusEffect(
       return;
     }
 
-    const key = getDateKey(year, month, day);
+    const key =
+      getDateKey(
+        year,
+        month,
+        day
+      );
 
     setSelectedDay(day);
     resetForm(key);
@@ -599,11 +804,17 @@ useFocusEffect(
     setIosPicker(null);
   }
 
-  function toggleWeekday(day: number) {
-    setSelectedWeekdays((previous) =>
-      previous.includes(day)
-        ? previous.filter((value) => value !== day)
-        : [...previous, day]
+  function toggleWeekday(
+    day: number
+  ) {
+    setSelectedWeekdays(
+      (previous) =>
+        previous.includes(day)
+          ? previous.filter(
+              (value) =>
+                value !== day
+            )
+          : [...previous, day]
     );
   }
 
@@ -615,12 +826,16 @@ useFocusEffect(
     field: PickerField,
     date: Date
   ) {
-    if (field === 'rangeStart' || field === 'rangeEnd') {
-      const key = getDateKey(
-        date.getFullYear(),
-        date.getMonth(),
-        date.getDate()
-      );
+    if (
+      field === 'rangeStart' ||
+      field === 'rangeEnd'
+    ) {
+      const key =
+        getDateKey(
+          date.getFullYear(),
+          date.getMonth(),
+          date.getDate()
+        );
 
       if (field === 'rangeStart') {
         setRangeStart(key);
@@ -631,15 +846,18 @@ useFocusEffect(
       return;
     }
 
-    const hours = String(
-      date.getHours()
-    ).padStart(2, '0');
+    const hours =
+      String(
+        date.getHours()
+      ).padStart(2, '0');
 
-    const minutes = String(
-      date.getMinutes()
-    ).padStart(2, '0');
+    const minutes =
+      String(
+        date.getMinutes()
+      ).padStart(2, '0');
 
-    const time = `${hours}:${minutes}`;
+    const time =
+      `${hours}:${minutes}`;
 
     if (field === 'startTime') {
       setStartTime(time);
@@ -648,30 +866,51 @@ useFocusEffect(
     }
   }
 
-  function openPicker(field: PickerField) {
+  function openPicker(
+    field: PickerField
+  ) {
     const isDate =
-      field === 'rangeStart' || field === 'rangeEnd';
+      field === 'rangeStart' ||
+      field === 'rangeEnd';
 
     const value =
       field === 'rangeStart'
-        ? parseDateKey(rangeStart)
+        ? parseDateKey(
+            rangeStart
+          )
         : field === 'rangeEnd'
-        ? parseDateKey(rangeEnd)
+        ? parseDateKey(
+            rangeEnd
+          )
         : field === 'startTime'
-        ? timeToDate(startTime)
-        : timeToDate(endTime);
+        ? timeToDate(
+            startTime
+          )
+        : timeToDate(
+            endTime
+          );
 
-    if (Platform.OS === 'android') {
+    if (
+      Platform.OS === 'android'
+    ) {
       DateTimePickerAndroid.open({
         value,
-        mode: isDate ? 'date' : 'time',
+        mode: isDate
+          ? 'date'
+          : 'time',
         is24Hour: false,
-        onChange: (event, selectedDate) => {
+        onChange: (
+          event,
+          selectedDate
+        ) => {
           if (
             event.type === 'set' &&
             selectedDate !== undefined
           ) {
-            updatePickerValue(field, selectedDate);
+            updatePickerValue(
+              field,
+              selectedDate
+            );
           }
         },
       });
@@ -680,13 +919,19 @@ useFocusEffect(
     }
   }
 
-  function getPickerValue(field: PickerField) {
+  function getPickerValue(
+    field: PickerField
+  ): Date {
     if (field === 'rangeStart') {
-      return parseDateKey(rangeStart);
+      return parseDateKey(
+        rangeStart
+      );
     }
 
     if (field === 'rangeEnd') {
-      return parseDateKey(rangeEnd);
+      return parseDateKey(
+        rangeEnd
+      );
     }
 
     return timeToDate(
@@ -701,21 +946,28 @@ useFocusEffect(
   // -----------------------------------
 
   function addEvent() {
-    const title = eventTitle.trim();
+    const title =
+      eventTitle.trim();
 
     if (!title) {
-      setFormError('Please enter an event name.');
+      setFormError(
+        'Please enter an event name.'
+      );
       return;
     }
 
-    const timestamp = Date.now();
+    const timestamp =
+      Date.now();
 
-    const uniqueId = Math.random()
-      .toString(36)
-      .slice(2);
+    const uniqueId =
+      Math.random()
+        .toString(36)
+        .slice(2);
 
     // WORK SHIFTS
-    if (eventCategory === 'work') {
+    if (
+      eventCategory === 'work'
+    ) {
       if (!breakIsValid) {
         setFormError(
           'An unpaid break cannot be longer than the shift.'
@@ -725,8 +977,12 @@ useFocusEffect(
 
       let datesToAdd: string[];
 
-      if (workMode === 'single') {
-        datesToAdd = [selectedKey];
+      if (
+        workMode === 'single'
+      ) {
+        datesToAdd = [
+          selectedKey,
+        ];
       } else {
         if (!validRange) {
           setFormError(
@@ -735,14 +991,21 @@ useFocusEffect(
           return;
         }
 
-        if (selectedWeekdays.length === 0) {
-          setFormError('Select at least one weekday.');
+        if (
+          selectedWeekdays.length === 0
+        ) {
+          setFormError(
+            'Select at least one weekday.'
+          );
           return;
         }
 
-        datesToAdd = matchingWorkDates;
+        datesToAdd =
+          matchingWorkDates;
 
-        if (datesToAdd.length === 0) {
+        if (
+          datesToAdd.length === 0
+        ) {
           setFormError(
             'No shifts match the selected days.'
           );
@@ -750,113 +1013,290 @@ useFocusEffect(
         }
       }
 
-      const newShifts: CalendarEvent[] =
-        datesToAdd.map((date, index) => ({
-          id: `${timestamp}-${uniqueId}-${index}`,
-          date,
-          title,
-          category: 'work',
+      const newShifts:
+        CalendarEvent[] =
+        datesToAdd.map(
+          (date, index) => ({
+            id: `${timestamp}-${uniqueId}-${index}`,
+            date,
+            title,
+            category: 'work',
 
-          startTime,
-          endTime,
+            startTime,
+            endTime,
 
-          // Save the actual break for each shift.
-          breakMinutes: effectiveBreakMinutes,
-          breakPaid,
+            breakMinutes:
+              effectiveBreakMinutes,
 
-          recurring: 'none',
+            breakPaid,
 
-          ...(notes.trim()
-            ? { notes: notes.trim() }
-            : {}),
-        }));
+            recurring: 'none',
 
-      setEvents((previous) => [
-        ...previous,
-        ...newShifts,
-      ]);
+            ...(notes.trim()
+              ? {
+                  notes:
+                    notes.trim(),
+                }
+              : {}),
+          })
+        );
+
+      setEvents(
+        (previous) => [
+          ...previous,
+          ...newShifts,
+        ]
+      );
 
       resetForm(selectedKey);
       return;
     }
 
-    // FINANCIAL EVENT VALIDATION
-    let parsedAmount: number | undefined;
+    // FINANCIAL VALIDATION
+    let parsedAmount:
+      number | undefined;
 
     if (
       eventCategory === 'income' ||
       eventCategory === 'bill'
     ) {
-      const value = amount.trim();
+      const value =
+        amount.trim();
 
       const amountPattern =
-        currency === 'JPY' || currency === 'KRW'
+        currency === 'JPY' ||
+        currency === 'KRW'
           ? /^\d+$/
           : /^\d+(\.\d{1,2})?$/;
 
       if (
         !amountPattern.test(value) ||
         Number(value) <= 0 ||
-        !Number.isFinite(Number(value))
+        !Number.isFinite(
+          Number(value)
+        )
       ) {
         setFormError(
-          currency === 'JPY' || currency === 'KRW'
+          currency === 'JPY' ||
+          currency === 'KRW'
             ? 'Enter an amount greater than zero without decimals.'
             : 'Enter a valid amount greater than zero.'
         );
+
         return;
       }
 
-      parsedAmount = Number(value);
+      parsedAmount =
+        Number(value);
     }
 
-    const newEvent: CalendarEvent = {
-      id: `${timestamp}-${uniqueId}`,
-      date: selectedKey,
-      title,
-      category: eventCategory,
+    const newEvent:
+      CalendarEvent = {
+        id: `${timestamp}-${uniqueId}`,
 
-      recurring:
-        eventCategory === 'income' ||
-        eventCategory === 'bill'
-          ? recurring
-          : 'none',
+        date: selectedKey,
+        title,
+        category: eventCategory,
 
-      ...(parsedAmount !== undefined
-        ? {
-            amount: parsedAmount,
-            currency,
-          }
-        : {}),
+        recurring:
+          eventCategory === 'income' ||
+          eventCategory === 'bill'
+            ? recurring
+            : 'none',
 
-      ...(notes.trim()
-        ? { notes: notes.trim() }
-        : {}),
-    };
+        ...(parsedAmount !== undefined
+          ? {
+              amount:
+                parsedAmount,
+              currency,
+            }
+          : {}),
 
-    setEvents((previous) => [
-      ...previous,
-      newEvent,
-    ]);
+        ...(notes.trim()
+          ? {
+              notes:
+                notes.trim(),
+            }
+          : {}),
+      };
+
+    setEvents(
+      (previous) => [
+        ...previous,
+        newEvent,
+      ]
+    );
 
     resetForm(selectedKey);
   }
 
-  function deleteEvent(id: string) {
-    setEvents((previous) =>
-      previous.filter((event) => event.id !== id)
+  // -----------------------------------
+  // EDIT WORK SHIFTS
+  // -----------------------------------
+
+  function openShiftEditor(
+    event: CalendarEvent
+  ) {
+    if (
+      event.category !== 'work'
+    ) {
+      return;
+    }
+
+    // Close the day popup before
+    // opening the editor.
+    setModalVisible(false);
+
+    setShiftToEdit(event);
+  }
+
+  function saveEditedShift(
+    updatedEvent: CalendarEvent
+  ) {
+    setEvents(
+      (previous) =>
+        previous.map(
+          (event) =>
+            event.id ===
+            updatedEvent.id
+              ? updatedEvent
+              : event
+        )
+    );
+
+    setShiftToEdit(null);
+  }
+
+  function cancelShiftEditing() {
+    setShiftToEdit(null);
+  }
+
+  // -----------------------------------
+  // DELETE EVENTS
+  // -----------------------------------
+
+  function deleteEvent(
+    event: CalendarEvent
+  ) {
+    const isOverride =
+      event.seriesId !== undefined;
+
+    const isRecurring =
+      event.recurring !== 'none';
+
+    const seriesId =
+      event.seriesId ??
+      event.id;
+
+    // One-time events and ordinary shifts
+    if (
+      !isOverride &&
+      !isRecurring
+    ) {
+      Alert.alert(
+        'Delete Event',
+        `Delete "${event.title}"?`,
+        [
+          {
+            text: 'Cancel',
+            style: 'cancel',
+          },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => {
+              setEvents(
+                (previous) =>
+                  deleteSingleOccurrence(
+                    previous,
+                    event.id,
+                    selectedKey
+                  )
+              );
+            },
+          },
+        ]
+      );
+
+      return;
+    }
+
+    // Recurring series or overrides
+    Alert.alert(
+      'Delete Recurring Event',
+      `How would you like to delete "${event.title}"?`,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'This Occurrence',
+          onPress: () => {
+            setEvents(
+              (previous) =>
+                deleteSingleOccurrence(
+                  previous,
+                  event.id,
+                  selectedKey
+                )
+            );
+          },
+        },
+        {
+          text: 'Entire Series',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Delete Entire Series?',
+              'This removes the recurring schedule and all its customized occurrences.',
+              [
+                {
+                  text: 'Cancel',
+                  style: 'cancel',
+                },
+                {
+                  text: 'Delete Series',
+                  style: 'destructive',
+                  onPress: () => {
+                    setEvents(
+                      (previous) =>
+                        deleteEntireSeries(
+                          previous,
+                          seriesId
+                        )
+                    );
+                  },
+                },
+              ]
+            );
+          },
+        },
+      ]
     );
   }
 
-  function eventPreview(event: CalendarEvent) {
-    if (event.category === 'work') {
+  // -----------------------------------
+  // EVENT PREVIEW
+  // -----------------------------------
+
+  function eventPreview(
+    event: CalendarEvent
+  ): string {
+    if (
+      event.category === 'work'
+    ) {
       return `${event.title} ${event.startTime ?? ''}`;
     }
 
-    if (event.amount !== undefined) {
+    if (
+      event.amount !== undefined
+    ) {
       return `${event.title} ${formatMoney(
         event.amount,
-        getEventCurrency(event)
+        getEventCurrency(
+          event
+        )
       )}`;
     }
 
@@ -864,15 +1304,25 @@ useFocusEffect(
   }
 
   // -----------------------------------
-  // INITIAL LOADING SCREEN
+  // INITIAL LOADING
   // -----------------------------------
 
   if (!storageReady) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loadingContainer}>
+      <SafeAreaView
+        style={styles.container}
+      >
+        <View
+          style={
+            styles.loadingContainer
+          }
+        >
           {storageError ? (
-            <Text style={styles.errorText}>
+            <Text
+              style={
+                styles.errorText
+              }
+            >
               {storageError}
             </Text>
           ) : (
@@ -881,7 +1331,10 @@ useFocusEffect(
                 size="large"
                 color="#2563EB"
               />
-              <Text>Loading calendar...</Text>
+
+              <Text>
+                Loading calendar...
+              </Text>
             </>
           )}
         </View>
@@ -894,166 +1347,286 @@ useFocusEffect(
   // -----------------------------------
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView
+      style={styles.container}
+    >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={
+          styles.scrollContent
+        }
       >
-        <View style={styles.header}>
-          <Text style={styles.title}>Shift & Pay</Text>
+        {/* HEADER */}
 
-          <Text style={styles.subtitle}>
+        <View
+          style={styles.header}
+        >
+          <Text
+            style={styles.title}
+          >
+            Shift & Pay
+          </Text>
+
+          <Text
+            style={styles.subtitle}
+          >
             Work • Money • Life
           </Text>
         </View>
 
-        {/* Month navigation */}
-        <View style={styles.monthHeader}>
+        {/* MONTH NAVIGATION */}
+
+        <View
+          style={
+            styles.monthHeader
+          }
+        >
           <Pressable
-            style={styles.arrowButton}
-            onPress={() => changeMonth(-1)}
+            style={
+              styles.arrowButton
+            }
+            onPress={() =>
+              changeMonth(-1)
+            }
           >
-            <Text style={styles.arrowText}>‹</Text>
+            <Text
+              style={
+                styles.arrowText
+              }
+            >
+              ‹
+            </Text>
           </Pressable>
 
-          <Text style={styles.monthTitle}>
+          <Text
+            style={
+              styles.monthTitle
+            }
+          >
             {monthName} {year}
           </Text>
 
           <Pressable
-            style={styles.arrowButton}
-            onPress={() => changeMonth(1)}
+            style={
+              styles.arrowButton
+            }
+            onPress={() =>
+              changeMonth(1)
+            }
           >
-            <Text style={styles.arrowText}>›</Text>
+            <Text
+              style={
+                styles.arrowText
+              }
+            >
+              ›
+            </Text>
           </Pressable>
         </View>
 
-        {/* Weekday headings */}
-        <View style={styles.weekdays}>
-          {weekdays.map((day) => (
-            <Text
-              key={day}
-              style={styles.weekdayText}
-            >
-              {day}
-            </Text>
-          ))}
-        </View>
+        {/* WEEKDAYS */}
 
-        {/* Month grid */}
-        <View style={styles.calendarGrid}>
-          {calendarDays.map((day, index) => {
-            const key =
-              day !== null
-                ? getDateKey(year, month, day)
-                : '';
-
-            const dayEvents =
-              day !== null
-                ? events.filter((event) =>
-                    eventOccursOn(event, key)
-                  )
-                : [];
-
-            return (
-              <Pressable
-                key={index}
-                disabled={day === null}
-                style={[
-                  styles.dayCell,
-                  day === selectedDay &&
-                    styles.selectedDay,
-                ]}
-                onPress={() => {
-                  if (day !== null) {
-                    openDay(day);
-                  }
-                }}
+        <View
+          style={styles.weekdays}
+        >
+          {weekdays.map(
+            (day) => (
+              <Text
+                key={day}
+                style={
+                  styles.weekdayText
+                }
               >
-                {day !== null && (
-                  <>
-                    <Text style={styles.dayNumber}>
-                      {day}
-                    </Text>
-
-                    {dayEvents.slice(0, 2).map((event) => (
-                      <View
-                        key={event.id}
-                        style={[
-                          styles.eventChip,
-                          {
-                            backgroundColor:
-                              categoryColors[event.category],
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={styles.eventChipText}
-                          numberOfLines={1}
-                        >
-                          {eventPreview(event)}
-                        </Text>
-                      </View>
-                    ))}
-
-                    {dayEvents.length > 2 && (
-                      <Text style={styles.moreText}>
-                        +{dayEvents.length - 2} more
-                      </Text>
-                    )}
-                  </>
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Legend */}
-        <View style={styles.legend}>
-          {categories.map((category) => (
-            <View
-              key={category}
-              style={styles.legendItem}
-            >
-              <View
-                style={[
-                  styles.legendDot,
-                  {
-                    backgroundColor:
-                      categoryColors[category],
-                  },
-                ]}
-              />
-
-              <Text style={styles.legendText}>
-                {categoryLabels[category]}
+                {day}
               </Text>
-            </View>
-          ))}
+            )
+          )}
         </View>
 
-        <Text style={styles.helperText}>
+        {/* CALENDAR GRID */}
+
+        <View
+          style={
+            styles.calendarGrid
+          }
+        >
+          {calendarDays.map(
+            (day, index) => {
+              const key =
+                day !== null
+                  ? getDateKey(
+                      year,
+                      month,
+                      day
+                    )
+                  : '';
+
+              const dayEvents =
+                day !== null
+                  ? getOccurrencesOnDate(
+                      events,
+                      key
+                    )
+                  : [];
+
+              return (
+                <Pressable
+                  key={index}
+                  disabled={
+                    day === null
+                  }
+                  style={[
+                    styles.dayCell,
+                    day ===
+                      selectedDay &&
+                      styles.selectedDay,
+                  ]}
+                  onPress={() => {
+                    if (
+                      day !== null
+                    ) {
+                      openDay(day);
+                    }
+                  }}
+                >
+                  {day !== null && (
+                    <>
+                      <Text
+                        style={
+                          styles.dayNumber
+                        }
+                      >
+                        {day}
+                      </Text>
+
+                      {dayEvents
+                        .slice(0, 2)
+                        .map(
+                          (event) => (
+                            <View
+                              key={
+                                event.id
+                              }
+                              style={[
+                                styles.eventChip,
+                                {
+                                  backgroundColor:
+                                    categoryColors[
+                                      event.category
+                                    ],
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={
+                                  styles.eventChipText
+                                }
+                                numberOfLines={
+                                  1
+                                }
+                              >
+                                {eventPreview(
+                                  event
+                                )}
+                              </Text>
+                            </View>
+                          )
+                        )}
+
+                      {dayEvents.length >
+                        2 && (
+                        <Text
+                          style={
+                            styles.moreText
+                          }
+                        >
+                          +
+                          {dayEvents.length -
+                            2}{' '}
+                          more
+                        </Text>
+                      )}
+                    </>
+                  )}
+                </Pressable>
+              );
+            }
+          )}
+        </View>
+
+        {/* LEGEND */}
+
+        <View
+          style={styles.legend}
+        >
+          {categories.map(
+            (category) => (
+              <View
+                key={category}
+                style={
+                  styles.legendItem
+                }
+              >
+                <View
+                  style={[
+                    styles.legendDot,
+                    {
+                      backgroundColor:
+                        categoryColors[
+                          category
+                        ],
+                    },
+                  ]}
+                />
+
+                <Text
+                  style={
+                    styles.legendText
+                  }
+                >
+                  {categoryLabels[
+                    category
+                  ]}
+                </Text>
+              </View>
+            )
+          )}
+        </View>
+
+        <Text
+          style={
+            styles.helperText
+          }
+        >
           Tap a date to view or add events.
         </Text>
 
         {storageError !== '' && (
-          <Text style={styles.errorText}>
+          <Text
+            style={
+              styles.errorText
+            }
+          >
             {storageError}
           </Text>
         )}
       </ScrollView>
 
       {/* -----------------------------------
-          EVENT POPUP
+          DAY POPUP
       ----------------------------------- */}
 
       <Modal
         visible={modalVisible}
         transparent
         animationType="slide"
-        onRequestClose={closeModal}
+        onRequestClose={
+          closeModal
+        }
       >
         <KeyboardAvoidingView
-          style={styles.modalOverlay}
+          style={
+            styles.modalOverlay
+          }
           behavior={
             Platform.OS === 'ios'
               ? 'padding'
@@ -1061,207 +1634,432 @@ useFocusEffect(
           }
         >
           <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={closeModal}
+            style={
+              StyleSheet.absoluteFill
+            }
+            onPress={
+              closeModal
+            }
           />
 
-          <View style={styles.modalContainer}>
+          <View
+            style={
+              styles.modalContainer
+            }
+          >
             <ScrollView
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalContent}
+              contentContainerStyle={
+                styles.modalContent
+              }
             >
-              {/* Date header */}
-              <View style={styles.modalHeader}>
+              {/* DATE HEADER */}
+
+              <View
+                style={
+                  styles.modalHeader
+                }
+              >
                 <View>
-                  <Text style={styles.modalTitle}>
-                    {monthName} {selectedDay}, {year}
+                  <Text
+                    style={
+                      styles.modalTitle
+                    }
+                  >
+                    {monthName}{' '}
+                    {selectedDay},
+                    {' '}
+                    {year}
                   </Text>
 
-                  <Text style={styles.modalSubtitle}>
+                  <Text
+                    style={
+                      styles.modalSubtitle
+                    }
+                  >
                     Daily Events
                   </Text>
                 </View>
 
-                <Pressable onPress={closeModal}>
-                  <Text style={styles.closeText}>✕</Text>
+                <Pressable
+                  onPress={
+                    closeModal
+                  }
+                >
+                  <Text
+                    style={
+                      styles.closeText
+                    }
+                  >
+                    ✕
+                  </Text>
                 </Pressable>
               </View>
 
-              {/* Existing events */}
-              <Text style={styles.sectionTitle}>
+              {/* SCHEDULED EVENTS */}
+
+              <Text
+                style={
+                  styles.sectionTitle
+                }
+              >
                 Scheduled Events
               </Text>
 
-              {selectedEvents.length === 0 ? (
-                <Text style={styles.noEvents}>
+              {selectedEvents.length ===
+              0 ? (
+                <Text
+                  style={
+                    styles.noEvents
+                  }
+                >
                   No events scheduled.
                 </Text>
               ) : (
-                selectedEvents.map((event) => (
-                  <View
-                    key={event.id}
-                    style={styles.eventItem}
-                  >
+                selectedEvents.map(
+                  (event) => (
                     <View
-                      style={[
-                        styles.eventStripe,
-                        {
-                          backgroundColor:
-                            categoryColors[event.category],
-                        },
-                      ]}
-                    />
-
-                    <View style={styles.eventInfo}>
-                      <Text style={styles.eventName}>
-                        {event.title}
-                      </Text>
-
-                      <Text style={styles.eventDetails}>
-                        {categoryLabels[event.category]}
-                      </Text>
-
-                      {event.category === 'work' &&
-                        event.startTime &&
-                        event.endTime && (
-                          <>
-                            <Text style={styles.eventDetails}>
-                              {formatTime(event.startTime)}
-                              {' – '}
-                              {formatTime(event.endTime)}
-                              {event.endTime <= event.startTime
-                                ? ' (next day)'
-                                : ''}
-                            </Text>
-
-                            {event.breakMinutes !== undefined ? (
-                              <>
-                                <Text style={styles.eventDetails}>
-                                  Break:{' '}
-                                  {formatBreakDuration(
-                                    event.breakMinutes
-                                  )}
-                                  {event.breakPaid
-                                    ? ' (paid)'
-                                    : ' (unpaid)'}
-                                </Text>
-
-                                <Text style={styles.countedHours}>
-                                  Counted:{' '}
-                                  {formatHours(
-                                    calculateNetShiftHours(
-                                      event.startTime,
-                                      event.endTime,
-                                      event.breakMinutes,
-                                      event.breakPaid ?? false
-                                    )
-                                  )}
-                                </Text>
-                              </>
-                            ) : (
-                              <Text style={styles.eventDetails}>
-                                Break not recorded
-                              </Text>
-                            )}
-                          </>
-                        )}
-
-                      {event.amount !== undefined && (
-                        <Text style={styles.eventDetails}>
-                          {formatMoney(
-                            event.amount,
-                            getEventCurrency(event)
-                          )}
-                        </Text>
-                      )}
-
-                      {event.recurring !== 'none' && (
-                        <Text style={styles.eventDetails}>
-                          {recurrenceLabels[event.recurring]}
-                        </Text>
-                      )}
-
-                      {event.notes && (
-                        <Text style={styles.eventDetails}>
-                          {event.notes}
-                        </Text>
-                      )}
-                    </View>
-
-                    <Pressable
-                      onPress={() => deleteEvent(event.id)}
-                    >
-                      <Text style={styles.deleteText}>
-                        Delete
-                      </Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-
-              {/* Add event heading */}
-              <Text style={styles.sectionTitle}>
-                Add New Event
-              </Text>
-
-              {/* Category */}
-              <Text style={styles.fieldLabel}>
-                Category
-              </Text>
-
-              <Pressable
-                style={styles.dropdownButton}
-                onPress={() => {
-                  setCategoryOpen(!categoryOpen);
-                  setBreakOpen(false);
-                }}
-              >
-                <Text style={styles.dropdownText}>
-                  {categoryLabels[eventCategory]}
-                </Text>
-
-                <Text style={styles.dropdownArrow}>
-                  {categoryOpen ? '⌃' : '⌄'}
-                </Text>
-              </Pressable>
-
-              {categoryOpen && (
-                <View style={styles.dropdownList}>
-                  {categories.map((category) => (
-                    <Pressable
-                      key={category}
-                      style={styles.dropdownOption}
-                      onPress={() => {
-                        setEventCategory(category);
-                        setCategoryOpen(false);
-                        setFormError('');
-                      }}
+                      key={
+                        event.id
+                      }
+                      style={
+                        styles.eventItem
+                      }
                     >
                       <View
                         style={[
-                          styles.legendDot,
+                          styles.eventStripe,
                           {
                             backgroundColor:
-                              categoryColors[category],
+                              categoryColors[
+                                event.category
+                              ],
                           },
                         ]}
                       />
 
-                      <Text style={styles.dropdownText}>
-                        {categoryLabels[category]}
-                      </Text>
-                    </Pressable>
-                  ))}
+                      <View
+                        style={
+                          styles.eventInfo
+                        }
+                      >
+                        <Text
+                          style={
+                            styles.eventName
+                          }
+                        >
+                          {event.title}
+                        </Text>
+
+                        <Text
+                          style={
+                            styles.eventDetails
+                          }
+                        >
+                          {categoryLabels[
+                            event.category
+                          ]}
+                        </Text>
+
+                        {/* WORK DETAILS */}
+
+                        {event.category ===
+                          'work' &&
+                          event.startTime &&
+                          event.endTime && (
+                            <>
+                              <Text
+                                style={
+                                  styles.eventDetails
+                                }
+                              >
+                                {formatTime(
+                                  event.startTime
+                                )}
+                                {' – '}
+                                {formatTime(
+                                  event.endTime
+                                )}
+                              </Text>
+
+                              {event.breakMinutes !==
+                              undefined ? (
+                                <>
+                                  <Text
+                                    style={
+                                      styles.eventDetails
+                                    }
+                                  >
+                                    Break:{' '}
+                                    {formatBreakDuration(
+                                      event.breakMinutes
+                                    )}
+                                    {event.breakPaid
+                                      ? ' (paid)'
+                                      : ' (unpaid)'}
+                                  </Text>
+
+                                  <Text
+                                    style={
+                                      styles.countedHours
+                                    }
+                                  >
+                                    Counted:{' '}
+                                    {formatHours(
+                                      calculateNetShiftHours(
+                                        event.startTime,
+                                        event.endTime,
+                                        event.breakMinutes,
+                                        event.breakPaid ??
+                                          false
+                                      )
+                                    )}
+                                  </Text>
+                                </>
+                              ) : (
+                                <Text
+                                  style={
+                                    styles.eventDetails
+                                  }
+                                >
+                                  Break not
+                                  recorded
+                                </Text>
+                              )}
+                            </>
+                          )}
+
+                        {/* FINANCIAL DETAILS */}
+
+                        {event.amount !==
+                          undefined && (
+                          <Text
+                            style={
+                              styles.eventDetails
+                            }
+                          >
+                            {formatMoney(
+                              event.amount,
+                              getEventCurrency(
+                                event
+                              )
+                            )}
+                          </Text>
+                        )}
+
+                        {/* RECURRENCE */}
+
+                        {event.recurring !==
+                          'none' && (
+                          <Text
+                            style={
+                              styles.eventDetails
+                            }
+                          >
+                            {recurrenceLabels[
+                              event.recurring
+                            ]}
+                          </Text>
+                        )}
+
+                        {event.seriesId && (
+                          <Text
+                            style={
+                              styles.eventDetails
+                            }
+                          >
+                            Customized occurrence
+                          </Text>
+                        )}
+
+                        {/* NOTES */}
+
+                        {event.notes && (
+                          <Text
+                            style={
+                              styles.eventDetails
+                            }
+                          >
+                            {event.notes}
+                          </Text>
+                        )}
+                      </View>
+
+                      {/* EDIT / DELETE */}
+
+                      <View
+                        style={{
+                          alignItems:
+                            'flex-end',
+                          gap: 12,
+                        }}
+                      >
+                        {event.category ===
+                          'work' && (
+                          <Pressable
+                            onPress={() =>
+                              openShiftEditor(
+                                event
+                              )
+                            }
+                          >
+                            <Text
+                              style={{
+                                fontSize: 13,
+                                fontWeight:
+                                  '700',
+                                color:
+                                  '#2563EB',
+                              }}
+                            >
+                              Edit
+                            </Text>
+                          </Pressable>
+                        )}
+
+                        <Pressable
+                          onPress={() =>
+                            deleteEvent(
+                              event
+                            )
+                          }
+                        >
+                          <Text
+                            style={
+                              styles.deleteText
+                            }
+                          >
+                            Delete
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )
+                )
+              )}
+
+              {/* ADD EVENT */}
+
+              <Text
+                style={
+                  styles.sectionTitle
+                }
+              >
+                Add New Event
+              </Text>
+
+              {/* CATEGORY */}
+
+              <Text
+                style={
+                  styles.fieldLabel
+                }
+              >
+                Category
+              </Text>
+
+              <Pressable
+                style={
+                  styles.dropdownButton
+                }
+                onPress={() => {
+                  setCategoryOpen(
+                    !categoryOpen
+                  );
+
+                  setBreakOpen(false);
+                }}
+              >
+                <Text
+                  style={
+                    styles.dropdownText
+                  }
+                >
+                  {categoryLabels[
+                    eventCategory
+                  ]}
+                </Text>
+
+                <Text
+                  style={
+                    styles.dropdownArrow
+                  }
+                >
+                  {categoryOpen
+                    ? '⌃'
+                    : '⌄'}
+                </Text>
+              </Pressable>
+
+              {categoryOpen && (
+                <View
+                  style={
+                    styles.dropdownList
+                  }
+                >
+                  {categories.map(
+                    (category) => (
+                      <Pressable
+                        key={
+                          category
+                        }
+                        style={
+                          styles.dropdownOption
+                        }
+                        onPress={() => {
+                          setEventCategory(
+                            category
+                          );
+
+                          setCategoryOpen(
+                            false
+                          );
+
+                          setFormError('');
+                        }}
+                      >
+                        <View
+                          style={[
+                            styles.legendDot,
+                            {
+                              backgroundColor:
+                                categoryColors[
+                                  category
+                                ],
+                            },
+                          ]}
+                        />
+
+                        <Text
+                          style={
+                            styles.dropdownText
+                          }
+                        >
+                          {categoryLabels[
+                            category
+                          ]}
+                        </Text>
+                      </Pressable>
+                    )
+                  )}
                 </View>
               )}
 
-              {/* Title */}
-              <Text style={styles.fieldLabel}>
-                {eventCategory === 'work'
+              {/* EVENT NAME */}
+
+              <Text
+                style={
+                  styles.fieldLabel
+                }
+              >
+                {eventCategory ===
+                'work'
                   ? 'Shift Name'
-                  : eventCategory === 'income'
+                  : eventCategory ===
+                    'income'
                   ? 'Income Source'
-                  : eventCategory === 'bill'
+                  : eventCategory ===
+                    'bill'
                   ? 'Bill Name'
                   : 'Note Title'}
               </Text>
@@ -1269,44 +2067,62 @@ useFocusEffect(
               <TextInput
                 style={styles.input}
                 placeholder={
-                  eventCategory === 'work'
+                  eventCategory ===
+                  'work'
                     ? 'Work'
-                    : eventCategory === 'income'
+                    : eventCategory ===
+                      'income'
                     ? 'Paycheck'
-                    : eventCategory === 'bill'
+                    : eventCategory ===
+                      'bill'
                     ? 'Car payment'
                     : 'Personal reminder'
                 }
                 placeholderTextColor="#9CA3AF"
                 value={eventTitle}
-                onChangeText={setEventTitle}
+                onChangeText={
+                  setEventTitle
+                }
               />
 
               {/* -----------------------------------
                   WORK FORM
               ----------------------------------- */}
 
-              {eventCategory === 'work' && (
+              {eventCategory ===
+                'work' && (
                 <>
-                  <Text style={styles.fieldLabel}>
+                  <Text
+                    style={
+                      styles.fieldLabel
+                    }
+                  >
                     Schedule Type
                   </Text>
 
-                  <View style={styles.modeRow}>
+                  <View
+                    style={
+                      styles.modeRow
+                    }
+                  >
                     <Pressable
                       style={[
                         styles.modeButton,
-                        workMode === 'single' &&
+                        workMode ===
+                          'single' &&
                           styles.activeMode,
                       ]}
                       onPress={() =>
-                        setWorkMode('single')
+                        setWorkMode(
+                          'single'
+                        )
                       }
                     >
                       <Text
                         style={[
                           styles.modeText,
-                          workMode === 'single' &&
+                          workMode ===
+                            'single' &&
                             styles.activeModeText,
                         ]}
                       >
@@ -1317,17 +2133,21 @@ useFocusEffect(
                     <Pressable
                       style={[
                         styles.modeButton,
-                        workMode === 'range' &&
+                        workMode ===
+                          'range' &&
                           styles.activeMode,
                       ]}
                       onPress={() =>
-                        setWorkMode('range')
+                        setWorkMode(
+                          'range'
+                        )
                       }
                     >
                       <Text
                         style={[
                           styles.modeText,
-                          workMode === 'range' &&
+                          workMode ===
+                            'range' &&
                             styles.activeModeText,
                         ]}
                       >
@@ -1336,219 +2156,425 @@ useFocusEffect(
                     </Pressable>
                   </View>
 
-                  {workMode === 'single' ? (
-                    <View style={styles.singleDayBox}>
-                      <Text style={styles.singleDayText}>
-                        Shift date: {formatDate(selectedKey)}
+                  {workMode ===
+                  'single' ? (
+                    <View
+                      style={
+                        styles.singleDayBox
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.singleDayText
+                        }
+                      >
+                        Shift date:{' '}
+                        {formatDate(
+                          selectedKey
+                        )}
                       </Text>
                     </View>
                   ) : (
                     <>
-                      {/* Date range */}
-                      <View style={styles.timeRow}>
-                        <View style={styles.timeColumn}>
-                          <Text style={styles.fieldLabel}>
+                      {/* DATE RANGE */}
+
+                      <View
+                        style={
+                          styles.timeRow
+                        }
+                      >
+                        <View
+                          style={
+                            styles.timeColumn
+                          }
+                        >
+                          <Text
+                            style={
+                              styles.fieldLabel
+                            }
+                          >
                             Start Date
                           </Text>
 
                           <Pressable
-                            style={styles.timeButton}
+                            style={
+                              styles.timeButton
+                            }
                             onPress={() =>
-                              openPicker('rangeStart')
+                              openPicker(
+                                'rangeStart'
+                              )
                             }
                           >
-                            <Text style={styles.timeText}>
-                              {formatDate(rangeStart)}
+                            <Text
+                              style={
+                                styles.timeText
+                              }
+                            >
+                              {formatDate(
+                                rangeStart
+                              )}
                             </Text>
                           </Pressable>
                         </View>
 
-                        <View style={styles.timeColumn}>
-                          <Text style={styles.fieldLabel}>
+                        <View
+                          style={
+                            styles.timeColumn
+                          }
+                        >
+                          <Text
+                            style={
+                              styles.fieldLabel
+                            }
+                          >
                             End Date
                           </Text>
 
                           <Pressable
-                            style={styles.timeButton}
+                            style={
+                              styles.timeButton
+                            }
                             onPress={() =>
-                              openPicker('rangeEnd')
+                              openPicker(
+                                'rangeEnd'
+                              )
                             }
                           >
-                            <Text style={styles.timeText}>
-                              {formatDate(rangeEnd)}
+                            <Text
+                              style={
+                                styles.timeText
+                              }
+                            >
+                              {formatDate(
+                                rangeEnd
+                              )}
                             </Text>
                           </Pressable>
                         </View>
                       </View>
 
-                      <Text style={styles.fieldLabel}>
+                      {/* WEEKDAY SELECTOR */}
+
+                      <Text
+                        style={
+                          styles.fieldLabel
+                        }
+                      >
                         Days You Work
                       </Text>
 
-                      <View style={styles.weekdaySelector}>
-                        {weekdays.map((day, index) => {
-                          const active =
-                            selectedWeekdays.includes(index);
+                      <View
+                        style={
+                          styles.weekdaySelector
+                        }
+                      >
+                        {weekdays.map(
+                          (
+                            day,
+                            index
+                          ) => {
+                            const active =
+                              selectedWeekdays.includes(
+                                index
+                              );
 
-                          return (
-                            <Pressable
-                              key={day}
-                              style={[
-                                styles.weekdayButton,
-                                active &&
-                                  styles.activeWeekday,
-                              ]}
-                              onPress={() =>
-                                toggleWeekday(index)
-                              }
-                            >
-                              <Text
+                            return (
+                              <Pressable
+                                key={
+                                  day
+                                }
                                 style={[
-                                  styles.weekdayButtonText,
+                                  styles.weekdayButton,
                                   active &&
-                                    styles.activeWeekdayText,
+                                    styles.activeWeekday,
                                 ]}
+                                onPress={() =>
+                                  toggleWeekday(
+                                    index
+                                  )
+                                }
                               >
-                                {day}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
+                                <Text
+                                  style={[
+                                    styles.weekdayButtonText,
+                                    active &&
+                                      styles.activeWeekdayText,
+                                  ]}
+                                >
+                                  {day}
+                                </Text>
+                              </Pressable>
+                            );
+                          }
+                        )}
                       </View>
                     </>
                   )}
 
-                  {/* Shift times */}
-                  <View style={styles.timeRow}>
-                    <View style={styles.timeColumn}>
-                      <Text style={styles.fieldLabel}>
+                  {/* SHIFT TIMES */}
+
+                  <View
+                    style={
+                      styles.timeRow
+                    }
+                  >
+                    <View
+                      style={
+                        styles.timeColumn
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.fieldLabel
+                        }
+                      >
                         From
                       </Text>
 
                       <Pressable
-                        style={styles.timeButton}
+                        style={
+                          styles.timeButton
+                        }
                         onPress={() =>
-                          openPicker('startTime')
+                          openPicker(
+                            'startTime'
+                          )
                         }
                       >
-                        <Text style={styles.timeText}>
-                          {formatTime(startTime)}
+                        <Text
+                          style={
+                            styles.timeText
+                          }
+                        >
+                          {formatTime(
+                            startTime
+                          )}
                         </Text>
                       </Pressable>
                     </View>
 
-                    <View style={styles.timeColumn}>
-                      <Text style={styles.fieldLabel}>
+                    <View
+                      style={
+                        styles.timeColumn
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.fieldLabel
+                        }
+                      >
                         To
                       </Text>
 
                       <Pressable
-                        style={styles.timeButton}
+                        style={
+                          styles.timeButton
+                        }
                         onPress={() =>
-                          openPicker('endTime')
+                          openPicker(
+                            'endTime'
+                          )
                         }
                       >
-                        <Text style={styles.timeText}>
-                          {formatTime(endTime)}
+                        <Text
+                          style={
+                            styles.timeText
+                          }
+                        >
+                          {formatTime(
+                            endTime
+                          )}
                         </Text>
                       </Pressable>
                     </View>
                   </View>
 
-                  <Text style={styles.hint}>
-                    An earlier end time means the shift
-                    finishes the next day.
+                  <Text
+                    style={
+                      styles.hint
+                    }
+                  >
+                    An earlier end time
+                    means the shift finishes
+                    the next day.
                   </Text>
 
-                  {/* -----------------------------------
-                      NEW BREAK DROPDOWN
-                  ----------------------------------- */}
+                  {/* BREAK DURATION */}
 
-                  <Text style={styles.fieldLabel}>
+                  <Text
+                    style={
+                      styles.fieldLabel
+                    }
+                  >
                     Break Duration
                   </Text>
 
                   <Pressable
-                    style={styles.dropdownButton}
+                    style={
+                      styles.dropdownButton
+                    }
                     onPress={() => {
-                      setBreakOpen(!breakOpen);
-                      setCategoryOpen(false);
+                      setBreakOpen(
+                        !breakOpen
+                      );
+
+                      setCategoryOpen(
+                        false
+                      );
                     }}
                   >
-                    <Text style={styles.dropdownText}>
-                      {breakChoice === 'default'
+                    <Text
+                      style={
+                        styles.dropdownText
+                      }
+                    >
+                      {breakChoice ===
+                      'default'
                         ? `Default (${defaultBreakLabel})`
-                        : formatBreakDuration(breakChoice)}
+                        : formatBreakDuration(
+                            breakChoice
+                          )}
                     </Text>
 
-                    <Text style={styles.dropdownArrow}>
-                      {breakOpen ? '⌃' : '⌄'}
+                    <Text
+                      style={
+                        styles.dropdownArrow
+                      }
+                    >
+                      {breakOpen
+                        ? '⌃'
+                        : '⌄'}
                     </Text>
                   </Pressable>
 
                   {breakOpen && (
-                    <View style={styles.dropdownList}>
+                    <View
+                      style={
+                        styles.dropdownList
+                      }
+                    >
                       <Pressable
-                        style={styles.dropdownOption}
+                        style={
+                          styles.dropdownOption
+                        }
                         onPress={() => {
-                          setBreakChoice('default');
-                          setBreakOpen(false);
+                          setBreakChoice(
+                            'default'
+                          );
+
+                          setBreakOpen(
+                            false
+                          );
                         }}
                       >
-                        <Text style={styles.dropdownText}>
-                          Default ({defaultBreakLabel})
+                        <Text
+                          style={
+                            styles.dropdownText
+                          }
+                        >
+                          Default (
+                          {defaultBreakLabel}
+                          )
                         </Text>
 
-                        {breakChoice === 'default' && (
-                          <Text style={styles.checkmark}>✓</Text>
+                        {breakChoice ===
+                          'default' && (
+                          <Text
+                            style={
+                              styles.checkmark
+                            }
+                          >
+                            ✓
+                          </Text>
                         )}
                       </Pressable>
 
-                      {BREAK_OPTIONS.map((option) => (
-                        <Pressable
-                          key={option.minutes}
-                          style={styles.dropdownOption}
-                          onPress={() => {
-                            setBreakChoice(option.minutes);
-                            setBreakOpen(false);
-                          }}
-                        >
-                          <Text style={styles.dropdownText}>
-                            {option.label}
-                          </Text>
+                      {BREAK_OPTIONS.map(
+                        (option) => (
+                          <Pressable
+                            key={
+                              option.minutes
+                            }
+                            style={
+                              styles.dropdownOption
+                            }
+                            onPress={() => {
+                              setBreakChoice(
+                                option.minutes
+                              );
 
-                          {breakChoice === option.minutes && (
-                            <Text style={styles.checkmark}>
-                              ✓
+                              setBreakOpen(
+                                false
+                              );
+                            }}
+                          >
+                            <Text
+                              style={
+                                styles.dropdownText
+                              }
+                            >
+                              {option.label}
                             </Text>
-                          )}
-                        </Pressable>
-                      ))}
+
+                            {breakChoice ===
+                              option.minutes && (
+                              <Text
+                                style={
+                                  styles.checkmark
+                                }
+                              >
+                                ✓
+                              </Text>
+                            )}
+                          </Pressable>
+                        )
+                      )}
                     </View>
                   )}
 
-                  <Text style={styles.hint}>
-                    Uses your Settings default unless
-                    you choose a different duration.
+                  <Text
+                    style={
+                      styles.hint
+                    }
+                  >
+                    Uses your Settings
+                    default unless you
+                    select another duration.
                   </Text>
 
-                  {/* Paid or unpaid */}
-                  <Text style={styles.fieldLabel}>
+                  {/* BREAK TYPE */}
+
+                  <Text
+                    style={
+                      styles.fieldLabel
+                    }
+                  >
                     Break Type
                   </Text>
 
-                  <View style={styles.modeRow}>
+                  <View
+                    style={
+                      styles.modeRow
+                    }
+                  >
                     <Pressable
                       style={[
                         styles.modeButton,
-                        !breakPaid && styles.activeMode,
+                        !breakPaid &&
+                          styles.activeMode,
                       ]}
-                      onPress={() => setBreakPaid(false)}
+                      onPress={() =>
+                        setBreakPaid(
+                          false
+                        )
+                      }
                     >
                       <Text
                         style={[
                           styles.modeText,
-                          !breakPaid && styles.activeModeText,
+                          !breakPaid &&
+                            styles.activeModeText,
                         ]}
                       >
                         Unpaid
@@ -1558,14 +2584,20 @@ useFocusEffect(
                     <Pressable
                       style={[
                         styles.modeButton,
-                        breakPaid && styles.activeMode,
+                        breakPaid &&
+                          styles.activeMode,
                       ]}
-                      onPress={() => setBreakPaid(true)}
+                      onPress={() =>
+                        setBreakPaid(
+                          true
+                        )
+                      }
                     >
                       <Text
                         style={[
                           styles.modeText,
-                          breakPaid && styles.activeModeText,
+                          breakPaid &&
+                            styles.activeModeText,
                         ]}
                       >
                         Paid
@@ -1573,94 +2605,204 @@ useFocusEffect(
                     </Pressable>
                   </View>
 
-                  {/* -----------------------------------
-                      NEW HOURS PREVIEW
-                  ----------------------------------- */}
+                  {/* HOURS PREVIEW */}
 
-                  <View style={styles.hoursPreview}>
-                    <Text style={styles.previewLabel}>
+                  <View
+                    style={
+                      styles.hoursPreview
+                    }
+                  >
+                    <Text
+                      style={
+                        styles.previewLabel
+                      }
+                    >
                       SHIFT HOURS
                     </Text>
 
-                    <View style={styles.hoursRow}>
-                      <Text style={styles.previewDescription}>
+                    <View
+                      style={
+                        styles.hoursRow
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.previewDescription
+                        }
+                      >
                         Shift duration
                       </Text>
-                      <Text style={styles.hoursValue}>
-                        {formatHours(grossShiftMinutes / 60)}
+
+                      <Text
+                        style={
+                          styles.hoursValue
+                        }
+                      >
+                        {formatHours(
+                          grossShiftMinutes /
+                            60
+                        )}
                       </Text>
                     </View>
 
-                    <View style={styles.hoursRow}>
-                      <Text style={styles.previewDescription}>
+                    <View
+                      style={
+                        styles.hoursRow
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.previewDescription
+                        }
+                      >
                         Unpaid break
                       </Text>
-                      <Text style={styles.hoursValue}>
+
+                      <Text
+                        style={
+                          styles.hoursValue
+                        }
+                      >
                         {breakPaid
                           ? '0 min'
                           : `${effectiveBreakMinutes} min`}
                       </Text>
                     </View>
 
-                    <View style={styles.hoursDivider} />
+                    <View
+                      style={
+                        styles.hoursDivider
+                      }
+                    />
 
-                    <View style={styles.hoursRow}>
-                      <Text style={styles.netLabel}>
+                    <View
+                      style={
+                        styles.hoursRow
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.netLabel
+                        }
+                      >
                         Counted hours
                       </Text>
 
-                      <Text style={styles.netValue}>
-                        {formatHours(netShiftHours)}
+                      <Text
+                        style={
+                          styles.netValue
+                        }
+                      >
+                        {formatHours(
+                          netShiftHours
+                        )}
                       </Text>
                     </View>
                   </View>
 
                   {!breakIsValid && (
-                    <Text style={styles.errorText}>
-                      An unpaid break cannot be longer
+                    <Text
+                      style={
+                        styles.errorText
+                      }
+                    >
+                      An unpaid break
+                      cannot be longer
                       than the shift.
                     </Text>
                   )}
 
-                  {/* Date-range preview */}
-                  {workMode === 'range' && (
-                    <View style={styles.previewBox}>
-                      <Text style={styles.previewLabel}>
+                  {/* RANGE PREVIEW */}
+
+                  {workMode ===
+                    'range' && (
+                    <View
+                      style={
+                        styles.previewBox
+                      }
+                    >
+                      <Text
+                        style={
+                          styles.previewLabel
+                        }
+                      >
                         SHIFT PREVIEW
                       </Text>
 
                       {!validRange ? (
-                        <Text style={styles.errorText}>
-                          Select a valid date range of
-                          366 days or less.
+                        <Text
+                          style={
+                            styles.errorText
+                          }
+                        >
+                          Select a valid
+                          range of 366
+                          days or less.
                         </Text>
                       ) : (
                         <>
-                          <Text style={styles.previewCount}>
-                            {matchingWorkDates.length} shifts
+                          <Text
+                            style={
+                              styles.previewCount
+                            }
+                          >
+                            {matchingWorkDates.length}{' '}
+                            shifts
                           </Text>
 
-                          <Text style={styles.previewDescription}>
-                            {formatDate(rangeStart)}
+                          <Text
+                            style={
+                              styles.previewDescription
+                            }
+                          >
+                            {formatDate(
+                              rangeStart
+                            )}
                             {' – '}
-                            {formatDate(rangeEnd)}
+                            {formatDate(
+                              rangeEnd
+                            )}
                           </Text>
 
-                          <Text style={styles.previewDescription}>
-                            {formatTime(startTime)}
+                          <Text
+                            style={
+                              styles.previewDescription
+                            }
+                          >
+                            {formatTime(
+                              startTime
+                            )}
                             {' – '}
-                            {formatTime(endTime)}
+                            {formatTime(
+                              endTime
+                            )}
                           </Text>
 
-                          <Text style={styles.previewDescription}>
-                            Counted per shift:{' '}
-                            {formatHours(netShiftHours)}
+                          <Text
+                            style={
+                              styles.previewDescription
+                            }
+                          >
+                            Counted per
+                            shift:{' '}
+                            {formatHours(
+                              netShiftHours
+                            )}
                           </Text>
 
-                          {matchingWorkDates.length > 0 && (
-                            <Text style={styles.previewDescription}>
+                          {matchingWorkDates.length >
+                            0 && (
+                            <Text
+                              style={
+                                styles.previewDescription
+                              }
+                            >
                               First shift:{' '}
-                              {formatDate(matchingWorkDates[0])}
+                              {formatDate(
+                                matchingWorkDates[
+                                  0
+                                ]
+                              )}
                             </Text>
                           )}
                         </>
@@ -1671,72 +2813,114 @@ useFocusEffect(
               )}
 
               {/* -----------------------------------
-                  INCOME / BILLS FORM
+                  FINANCIAL FORM
               ----------------------------------- */}
 
-              {(eventCategory === 'income' ||
-                eventCategory === 'bill') && (
+              {(eventCategory ===
+                'income' ||
+                eventCategory ===
+                  'bill') && (
                 <>
-                  <Text style={styles.fieldLabel}>
+                  <Text
+                    style={
+                      styles.fieldLabel
+                    }
+                  >
                     Amount ({currency})
                   </Text>
 
                   <TextInput
-                    style={styles.input}
+                    style={
+                      styles.input
+                    }
                     placeholder={
-                      currency === 'JPY' ||
-                      currency === 'KRW'
+                      currency ===
+                        'JPY' ||
+                      currency ===
+                        'KRW'
                         ? '0'
                         : '0.00'
                     }
                     placeholderTextColor="#9CA3AF"
                     keyboardType="decimal-pad"
                     value={amount}
-                    onChangeText={setAmount}
+                    onChangeText={
+                      setAmount
+                    }
                   />
 
-                  <Text style={styles.hint}>
-                    New entries use your preferred
+                  <Text
+                    style={
+                      styles.hint
+                    }
+                  >
+                    New entries use
+                    your preferred
                     currency from Settings.
                   </Text>
 
-                  <Text style={styles.fieldLabel}>
+                  <Text
+                    style={
+                      styles.fieldLabel
+                    }
+                  >
                     Recurring
                   </Text>
 
-                  <View style={styles.recurrenceList}>
-                    {recurrenceOptions.map((option) => (
-                      <Pressable
-                        key={option}
-                        style={[
-                          styles.recurrenceButton,
-                          recurring === option &&
-                            styles.activeRecurrence,
-                        ]}
-                        onPress={() =>
-                          setRecurring(option)
-                        }
-                      >
-                        <Text
+                  <View
+                    style={
+                      styles.recurrenceList
+                    }
+                  >
+                    {recurrenceOptions.map(
+                      (option) => (
+                        <Pressable
+                          key={
+                            option
+                          }
                           style={[
-                            styles.recurrenceText,
-                            recurring === option &&
-                              styles.activeRecurrenceText,
+                            styles.recurrenceButton,
+                            recurring ===
+                              option &&
+                              styles.activeRecurrence,
                           ]}
+                          onPress={() =>
+                            setRecurring(
+                              option
+                            )
+                          }
                         >
-                          {recurrenceLabels[option]}
-                        </Text>
-                      </Pressable>
-                    ))}
+                          <Text
+                            style={[
+                              styles.recurrenceText,
+                              recurring ===
+                                option &&
+                                styles.activeRecurrenceText,
+                            ]}
+                          >
+                            {recurrenceLabels[
+                              option
+                            ]}
+                          </Text>
+                        </Pressable>
+                      )
+                    )}
                   </View>
                 </>
               )}
 
-              {/* Notes */}
-              {(eventCategory === 'work' ||
-                eventCategory === 'note') && (
+              {/* NOTES */}
+
+              {(eventCategory ===
+                'work' ||
+                eventCategory ===
+                  'note') && (
                 <>
-                  <Text style={styles.fieldLabel}>
+                  <Text
+                    style={
+                      styles.fieldLabel
+                    }
+                  >
                     Notes (optional)
                   </Text>
 
@@ -1750,26 +2934,41 @@ useFocusEffect(
                     multiline
                     textAlignVertical="top"
                     value={notes}
-                    onChangeText={setNotes}
+                    onChangeText={
+                      setNotes
+                    }
                   />
                 </>
               )}
 
-              {/* iOS picker */}
-              {Platform.OS === 'ios' &&
+              {/* IOS DATE PICKER */}
+
+              {Platform.OS ===
+                'ios' &&
                 iosPicker !== null && (
                   <View>
                     <DateTimePicker
-                      value={getPickerValue(iosPicker)}
+                      value={
+                        getPickerValue(
+                          iosPicker
+                        )
+                      }
                       mode={
-                        iosPicker === 'rangeStart' ||
-                        iosPicker === 'rangeEnd'
+                        iosPicker ===
+                          'rangeStart' ||
+                        iosPicker ===
+                          'rangeEnd'
                           ? 'date'
                           : 'time'
                       }
                       display="spinner"
-                      onChange={(_, date) => {
-                        if (date) {
+                      onChange={(
+                        _,
+                        date
+                      ) => {
+                        if (
+                          date
+                        ) {
                           updatePickerValue(
                             iosPicker,
                             date
@@ -1779,30 +2978,58 @@ useFocusEffect(
                     />
 
                     <Pressable
-                      style={styles.doneButton}
-                      onPress={() => setIosPicker(null)}
+                      style={
+                        styles.doneButton
+                      }
+                      onPress={() =>
+                        setIosPicker(
+                          null
+                        )
+                      }
                     >
-                      <Text style={styles.doneText}>
+                      <Text
+                        style={
+                          styles.doneText
+                        }
+                      >
                         Done
                       </Text>
                     </Pressable>
                   </View>
                 )}
 
-              {formError !== '' && (
-                <Text style={styles.errorText}>
+              {/* FORM ERROR */}
+
+              {formError !==
+                '' && (
+                <Text
+                  style={
+                    styles.errorText
+                  }
+                >
                   {formError}
                 </Text>
               )}
 
-              {/* Save */}
+              {/* ADD BUTTON */}
+
               <Pressable
-                style={styles.addButton}
-                onPress={addEvent}
+                style={
+                  styles.addButton
+                }
+                onPress={
+                  addEvent
+                }
               >
-                <Text style={styles.addButtonText}>
-                  {eventCategory === 'work' &&
-                  workMode === 'range'
+                <Text
+                  style={
+                    styles.addButtonText
+                  }
+                >
+                  {eventCategory ===
+                    'work' &&
+                  workMode ===
+                    'range'
                     ? `Add ${matchingWorkDates.length} Shifts`
                     : 'Add Event'}
                 </Text>
@@ -1811,6 +3038,27 @@ useFocusEffect(
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* -----------------------------------
+          WORK SHIFT EDITOR
+      ----------------------------------- */}
+
+      {shiftToEdit !== null && (
+        <WorkShiftEditor
+          key={
+            shiftToEdit.id
+          }
+          event={
+            shiftToEdit
+          }
+          onSave={
+            saveEditedShift
+          }
+          onCancel={
+            cancelShiftEditing
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -1819,545 +3067,701 @@ useFocusEffect(
 // STYLES
 // -----------------------------------
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F7FA',
-  },
-
-  scrollContent: {
-    paddingBottom: 30,
-  },
-
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 16,
-  },
-
-  header: {
-    padding: 20,
-    alignItems: 'center',
-  },
-
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#1F2937',
-  },
-
-  subtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginTop: 5,
-  },
-
-  monthHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
-  },
-
-  monthTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#1F2937',
-  },
-
-  arrowButton: {
-    width: 40,
-    height: 40,
-    backgroundColor: '#E5E7EB',
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  arrowText: {
-    fontSize: 30,
-    color: '#1F2937',
-  },
-
-  weekdays: {
-    flexDirection: 'row',
-    paddingHorizontal: 12,
-    marginBottom: 10,
-  },
-
-  weekdayText: {
-    width: '14.2857%',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-    color: '#6B7280',
-  },
-
-  calendarGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 12,
-  },
-
-  dayCell: {
-    width: '14.2857%',
-    height: 88,
-    padding: 3,
-    borderWidth: 0.5,
-    borderColor: '#D1D5DB',
-  },
-
-  selectedDay: {
-    backgroundColor: '#DBEAFE',
-    borderColor: '#2563EB',
-    borderWidth: 1.5,
-  },
-
-  dayNumber: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1F2937',
-    textAlign: 'center',
-    marginBottom: 5,
-  },
-
-  eventChip: {
-    borderRadius: 3,
-    paddingHorizontal: 2,
-    paddingVertical: 3,
-    marginBottom: 3,
-  },
-
-  eventChipText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-
-  moreText: {
-    fontSize: 9,
-    textAlign: 'center',
-    color: '#6B7280',
-  },
-
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    padding: 15,
-    gap: 12,
-  },
-
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-
-  legendDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-  },
-
-  legendText: {
-    fontSize: 11,
-    color: '#6B7280',
-  },
-
-  helperText: {
-    textAlign: 'center',
-    fontSize: 13,
-    color: '#6B7280',
-  },
-
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
-
-  modalContainer: {
-    backgroundColor: '#FFFFFF',
-    maxHeight: '85%',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-  },
-
-  modalContent: {
-    padding: 20,
-    paddingBottom: 40,
-  },
-
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 25,
-  },
-
-  modalTitle: {
-    fontSize: 23,
-    fontWeight: 'bold',
-    color: '#1F2937',
-  },
-
-  modalSubtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginTop: 5,
-  },
-
-  closeText: {
-    fontSize: 23,
-    color: '#6B7280',
-    padding: 5,
-  },
-
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginTop: 8,
-    marginBottom: 12,
-  },
-
-  noEvents: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginBottom: 20,
-  },
-
-  eventItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: '#F9FAFB',
-    marginBottom: 10,
-  },
-
-  eventStripe: {
-    width: 5,
-    height: 38,
-    borderRadius: 3,
-  },
-
-  eventInfo: {
-    flex: 1,
-  },
-
-  eventName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1F2937',
-  },
-
-  eventDetails: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 4,
-  },
-
-  countedHours: {
-    fontSize: 13,
-    color: '#16A34A',
-    fontWeight: '700',
-    marginTop: 5,
-  },
-
-  deleteText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#DC2626',
-  },
-
-  fieldLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#374151',
-    marginTop: 12,
-    marginBottom: 7,
-  },
-
-  input: {
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    padding: 12,
-    color: '#1F2937',
-    fontSize: 15,
-  },
-
-  dropdownButton: {
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    padding: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  dropdownText: {
-    fontSize: 14,
-    color: '#1F2937',
-    flexShrink: 1,
-  },
-
-  dropdownArrow: {
-    fontSize: 18,
-    color: '#6B7280',
-  },
-
-  dropdownList: {
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    marginTop: 5,
-    overflow: 'hidden',
-  },
-
-  dropdownOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 14,
-    gap: 10,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#E5E7EB',
-  },
-
-  checkmark: {
-    fontSize: 18,
-    color: '#16A34A',
-    fontWeight: 'bold',
-  },
-
-  modeRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-
-  modeButton: {
-    flex: 1,
-    padding: 13,
-    backgroundColor: '#E5E7EB',
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-
-  activeMode: {
-    backgroundColor: '#2563EB',
-  },
-
-  modeText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#374151',
-  },
-
-  activeModeText: {
-    color: '#FFFFFF',
-  },
-
-  singleDayBox: {
-    backgroundColor: '#F3F4F6',
-    borderRadius: 8,
-    padding: 14,
-    marginTop: 12,
-  },
-
-  singleDayText: {
-    fontSize: 14,
-    color: '#374151',
-  },
-
-  timeRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-
-  timeColumn: {
-    flex: 1,
-  },
-
-  timeButton: {
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    padding: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 48,
-  },
-
-  timeText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1F2937',
-    textAlign: 'center',
-  },
-
-  weekdaySelector: {
-    flexDirection: 'row',
-    gap: 4,
-    marginBottom: 8,
-  },
-
-  weekdayButton: {
-    flex: 1,
-    minHeight: 42,
-    paddingVertical: 12,
-    alignItems: 'center',
-    backgroundColor: '#E5E7EB',
-    borderRadius: 6,
-  },
-
-  activeWeekday: {
-    backgroundColor: '#2563EB',
-  },
-
-  weekdayButtonText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#374151',
-  },
-
-  activeWeekdayText: {
-    color: '#FFFFFF',
-  },
-
-  hint: {
-    fontSize: 12,
-    color: '#6B7280',
-    lineHeight: 18,
-    marginTop: 9,
-  },
-
-  hoursPreview: {
-    backgroundColor: '#F0FDF4',
-    borderRadius: 12,
-    padding: 15,
-    marginTop: 18,
-    gap: 10,
-  },
-
-  hoursRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  hoursValue: {
-    fontSize: 13,
-    color: '#374151',
-    fontWeight: '600',
-  },
-
-  hoursDivider: {
-    height: 1,
-    backgroundColor: '#D1D5DB',
-  },
-
-  netLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#1F2937',
-  },
-
-  netValue: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#16A34A',
-  },
-
-  previewBox: {
-    backgroundColor: '#F3F4F6',
-    borderRadius: 12,
-    padding: 15,
-    marginTop: 18,
-    gap: 5,
-  },
-
-  previewLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#6B7280',
-  },
-
-  previewCount: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1F2937',
-  },
-
-  previewDescription: {
-    fontSize: 13,
-    color: '#6B7280',
-  },
-
-  recurrenceList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-
-  recurrenceButton: {
-    backgroundColor: '#E5E7EB',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-
-  activeRecurrence: {
-    backgroundColor: '#2563EB',
-  },
-
-  recurrenceText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
-  },
-
-  activeRecurrenceText: {
-    color: '#FFFFFF',
-  },
-
-  notesInput: {
-    minHeight: 80,
-  },
-
-  errorText: {
-    fontSize: 13,
-    color: '#DC2626',
-    marginVertical: 10,
-  },
-
-  doneButton: {
-    alignItems: 'center',
-    padding: 10,
-  },
-
-  doneText: {
-    color: '#2563EB',
-    fontWeight: 'bold',
-  },
-
-  addButton: {
-    backgroundColor: '#2563EB',
-    borderRadius: 8,
-    padding: 15,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-
-  addButtonText: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-});
+const styles =
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor:
+        '#F5F7FA',
+    },
+
+    scrollContent: {
+      paddingBottom: 30,
+    },
+
+    loadingContainer: {
+      flex: 1,
+      justifyContent:
+        'center',
+      alignItems:
+        'center',
+      gap: 16,
+    },
+
+    header: {
+      padding: 20,
+      alignItems:
+        'center',
+    },
+
+    title: {
+      fontSize: 28,
+      fontWeight:
+        'bold',
+      color:
+        '#1F2937',
+    },
+
+    subtitle: {
+      fontSize: 14,
+      color:
+        '#6B7280',
+      marginTop: 5,
+    },
+
+    monthHeader: {
+      flexDirection:
+        'row',
+      justifyContent:
+        'space-between',
+      alignItems:
+        'center',
+      paddingHorizontal:
+        20,
+      paddingVertical:
+        15,
+    },
+
+    monthTitle: {
+      fontSize: 22,
+      fontWeight:
+        'bold',
+      color:
+        '#1F2937',
+    },
+
+    arrowButton: {
+      width: 40,
+      height: 40,
+      backgroundColor:
+        '#E5E7EB',
+      borderRadius: 8,
+      alignItems:
+        'center',
+      justifyContent:
+        'center',
+    },
+
+    arrowText: {
+      fontSize: 30,
+      color:
+        '#1F2937',
+    },
+
+    weekdays: {
+      flexDirection:
+        'row',
+      paddingHorizontal:
+        12,
+      marginBottom: 10,
+    },
+
+    weekdayText: {
+      width:
+        '14.2857%',
+      fontSize: 13,
+      fontWeight:
+        '600',
+      textAlign:
+        'center',
+      color:
+        '#6B7280',
+    },
+
+    calendarGrid: {
+      flexDirection:
+        'row',
+      flexWrap:
+        'wrap',
+      paddingHorizontal:
+        12,
+    },
+
+    dayCell: {
+      width:
+        '14.2857%',
+      height: 88,
+      padding: 3,
+      borderWidth:
+        0.5,
+      borderColor:
+        '#D1D5DB',
+    },
+
+    selectedDay: {
+      backgroundColor:
+        '#DBEAFE',
+      borderColor:
+        '#2563EB',
+      borderWidth:
+        1.5,
+    },
+
+    dayNumber: {
+      fontSize: 14,
+      fontWeight:
+        '600',
+      color:
+        '#1F2937',
+      textAlign:
+        'center',
+      marginBottom: 5,
+    },
+
+    eventChip: {
+      borderRadius: 3,
+      paddingHorizontal:
+        2,
+      paddingVertical:
+        3,
+      marginBottom: 3,
+    },
+
+    eventChipText: {
+      fontSize: 9,
+      fontWeight:
+        '600',
+      color:
+        '#FFFFFF',
+    },
+
+    moreText: {
+      fontSize: 9,
+      textAlign:
+        'center',
+      color:
+        '#6B7280',
+    },
+
+    legend: {
+      flexDirection:
+        'row',
+      flexWrap:
+        'wrap',
+      justifyContent:
+        'center',
+      padding: 15,
+      gap: 12,
+    },
+
+    legendItem: {
+      flexDirection:
+        'row',
+      alignItems:
+        'center',
+      gap: 5,
+    },
+
+    legendDot: {
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+    },
+
+    legendText: {
+      fontSize: 11,
+      color:
+        '#6B7280',
+    },
+
+    helperText: {
+      textAlign:
+        'center',
+      fontSize: 13,
+      color:
+        '#6B7280',
+    },
+
+    modalOverlay: {
+      flex: 1,
+      backgroundColor:
+        'rgba(0,0,0,0.45)',
+      justifyContent:
+        'flex-end',
+    },
+
+    modalContainer: {
+      backgroundColor:
+        '#FFFFFF',
+      maxHeight:
+        '85%',
+      borderTopLeftRadius:
+        24,
+      borderTopRightRadius:
+        24,
+    },
+
+    modalContent: {
+      padding: 20,
+      paddingBottom: 40,
+    },
+
+    modalHeader: {
+      flexDirection:
+        'row',
+      justifyContent:
+        'space-between',
+      alignItems:
+        'center',
+      marginBottom: 25,
+    },
+
+    modalTitle: {
+      fontSize: 23,
+      fontWeight:
+        'bold',
+      color:
+        '#1F2937',
+    },
+
+    modalSubtitle: {
+      fontSize: 14,
+      color:
+        '#6B7280',
+      marginTop: 5,
+    },
+
+    closeText: {
+      fontSize: 23,
+      color:
+        '#6B7280',
+      padding: 5,
+    },
+
+    sectionTitle: {
+      fontSize: 17,
+      fontWeight:
+        'bold',
+      color:
+        '#1F2937',
+      marginTop: 8,
+      marginBottom: 12,
+    },
+
+    noEvents: {
+      fontSize: 14,
+      color:
+        '#6B7280',
+      marginBottom: 20,
+    },
+
+    eventItem: {
+      flexDirection:
+        'row',
+      alignItems:
+        'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: 8,
+      backgroundColor:
+        '#F9FAFB',
+      marginBottom: 10,
+    },
+
+    eventStripe: {
+      width: 5,
+      height: 38,
+      borderRadius: 3,
+    },
+
+    eventInfo: {
+      flex: 1,
+    },
+
+    eventName: {
+      fontSize: 15,
+      fontWeight:
+        '600',
+      color:
+        '#1F2937',
+    },
+
+    eventDetails: {
+      fontSize: 12,
+      color:
+        '#6B7280',
+      marginTop: 4,
+    },
+
+    countedHours: {
+      fontSize: 13,
+      color:
+        '#16A34A',
+      fontWeight:
+        '700',
+      marginTop: 5,
+    },
+
+    deleteText: {
+      fontSize: 13,
+      fontWeight:
+        '600',
+      color:
+        '#DC2626',
+    },
+
+    fieldLabel: {
+      fontSize: 14,
+      fontWeight:
+        '600',
+      color:
+        '#374151',
+      marginTop: 12,
+      marginBottom: 7,
+    },
+
+    input: {
+      borderWidth: 1,
+      borderColor:
+        '#D1D5DB',
+      borderRadius: 8,
+      padding: 12,
+      color:
+        '#1F2937',
+      fontSize: 15,
+    },
+
+    dropdownButton: {
+      borderWidth: 1,
+      borderColor:
+        '#D1D5DB',
+      borderRadius: 8,
+      padding: 14,
+      flexDirection:
+        'row',
+      justifyContent:
+        'space-between',
+      alignItems:
+        'center',
+    },
+
+    dropdownText: {
+      fontSize: 14,
+      color:
+        '#1F2937',
+      flexShrink: 1,
+    },
+
+    dropdownArrow: {
+      fontSize: 18,
+      color:
+        '#6B7280',
+    },
+
+    dropdownList: {
+      borderWidth: 1,
+      borderColor:
+        '#D1D5DB',
+      borderRadius: 8,
+      marginTop: 5,
+      overflow:
+        'hidden',
+    },
+
+    dropdownOption: {
+      flexDirection:
+        'row',
+      alignItems:
+        'center',
+      justifyContent:
+        'space-between',
+      padding: 14,
+      gap: 10,
+      borderBottomWidth:
+        0.5,
+      borderBottomColor:
+        '#E5E7EB',
+    },
+
+    checkmark: {
+      fontSize: 18,
+      color:
+        '#16A34A',
+      fontWeight:
+        'bold',
+    },
+
+    modeRow: {
+      flexDirection:
+        'row',
+      gap: 10,
+    },
+
+    modeButton: {
+      flex: 1,
+      padding: 13,
+      backgroundColor:
+        '#E5E7EB',
+      borderRadius: 8,
+      alignItems:
+        'center',
+    },
+
+    activeMode: {
+      backgroundColor:
+        '#2563EB',
+    },
+
+    modeText: {
+      fontSize: 14,
+      fontWeight:
+        '600',
+      color:
+        '#374151',
+    },
+
+    activeModeText: {
+      color:
+        '#FFFFFF',
+    },
+
+    singleDayBox: {
+      backgroundColor:
+        '#F3F4F6',
+      borderRadius: 8,
+      padding: 14,
+      marginTop: 12,
+    },
+
+    singleDayText: {
+      fontSize: 14,
+      color:
+        '#374151',
+    },
+
+    timeRow: {
+      flexDirection:
+        'row',
+      gap: 12,
+    },
+
+    timeColumn: {
+      flex: 1,
+    },
+
+    timeButton: {
+      borderWidth: 1,
+      borderColor:
+        '#D1D5DB',
+      borderRadius: 8,
+      padding: 12,
+      alignItems:
+        'center',
+      justifyContent:
+        'center',
+      minHeight: 48,
+    },
+
+    timeText: {
+      fontSize: 14,
+      fontWeight:
+        '600',
+      color:
+        '#1F2937',
+      textAlign:
+        'center',
+    },
+
+    weekdaySelector: {
+      flexDirection:
+        'row',
+      gap: 4,
+      marginBottom: 8,
+    },
+
+    weekdayButton: {
+      flex: 1,
+      minHeight: 42,
+      paddingVertical:
+        12,
+      alignItems:
+        'center',
+      backgroundColor:
+        '#E5E7EB',
+      borderRadius: 6,
+    },
+
+    activeWeekday: {
+      backgroundColor:
+        '#2563EB',
+    },
+
+    weekdayButtonText: {
+      fontSize: 11,
+      fontWeight:
+        '600',
+      color:
+        '#374151',
+    },
+
+    activeWeekdayText: {
+      color:
+        '#FFFFFF',
+    },
+
+    hint: {
+      fontSize: 12,
+      color:
+        '#6B7280',
+      lineHeight: 18,
+      marginTop: 9,
+    },
+
+    hoursPreview: {
+      backgroundColor:
+        '#F0FDF4',
+      borderRadius: 12,
+      padding: 15,
+      marginTop: 18,
+      gap: 10,
+    },
+
+    hoursRow: {
+      flexDirection:
+        'row',
+      justifyContent:
+        'space-between',
+      alignItems:
+        'center',
+    },
+
+    hoursValue: {
+      fontSize: 13,
+      color:
+        '#374151',
+      fontWeight:
+        '600',
+    },
+
+    hoursDivider: {
+      height: 1,
+      backgroundColor:
+        '#D1D5DB',
+    },
+
+    netLabel: {
+      fontSize: 14,
+      fontWeight:
+        '700',
+      color:
+        '#1F2937',
+    },
+
+    netValue: {
+      fontSize: 20,
+      fontWeight:
+        'bold',
+      color:
+        '#16A34A',
+    },
+
+    previewBox: {
+      backgroundColor:
+        '#F3F4F6',
+      borderRadius: 12,
+      padding: 15,
+      marginTop: 18,
+      gap: 5,
+    },
+
+    previewLabel: {
+      fontSize: 11,
+      fontWeight:
+        '700',
+      color:
+        '#6B7280',
+    },
+
+    previewCount: {
+      fontSize: 24,
+      fontWeight:
+        'bold',
+      color:
+        '#1F2937',
+    },
+
+    previewDescription: {
+      fontSize: 13,
+      color:
+        '#6B7280',
+    },
+
+    recurrenceList: {
+      flexDirection:
+        'row',
+      flexWrap:
+        'wrap',
+      gap: 8,
+    },
+
+    recurrenceButton: {
+      backgroundColor:
+        '#E5E7EB',
+      borderRadius: 8,
+      paddingHorizontal:
+        12,
+      paddingVertical:
+        10,
+    },
+
+    activeRecurrence: {
+      backgroundColor:
+        '#2563EB',
+    },
+
+    recurrenceText: {
+      fontSize: 13,
+      fontWeight:
+        '600',
+      color:
+        '#374151',
+    },
+
+    activeRecurrenceText: {
+      color:
+        '#FFFFFF',
+    },
+
+    notesInput: {
+      minHeight: 80,
+    },
+
+    errorText: {
+      fontSize: 13,
+      color:
+        '#DC2626',
+      marginVertical:
+        10,
+    },
+
+    doneButton: {
+      alignItems:
+        'center',
+      padding: 10,
+    },
+
+    doneText: {
+      color:
+        '#2563EB',
+      fontWeight:
+        'bold',
+    },
+
+    addButton: {
+      backgroundColor:
+        '#2563EB',
+      borderRadius: 8,
+      padding: 15,
+      alignItems:
+        'center',
+      marginTop: 20,
+    },
+
+    addButtonText: {
+      fontSize: 15,
+      fontWeight:
+        'bold',
+      color:
+        '#FFFFFF',
+    },
+  });
