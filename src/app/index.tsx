@@ -2,6 +2,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -28,10 +29,11 @@ import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import WorkShiftEditor from '@/components/work-shift-editor';
+import { saveEventsAndReminders } from '@/notifications/reminder-scheduler';
+import { useAppPreferences, type AppColors } from '@/storage/app-preferences';
 
 import {
   loadEvents,
-  saveEvents,
   type CalendarEvent,
   type EventCategory,
   type Recurrence,
@@ -40,6 +42,7 @@ import {
 import {
   DEFAULT_CURRENCY,
   formatCurrency,
+  normalizeAmountInput,
   loadCurrency,
   type CurrencyCode,
 } from '@/storage/currency';
@@ -74,18 +77,32 @@ const categoryColors: Record<EventCategory, string> = {
   note: '#9333EA',
 };
 
-const categoryLabels: Record<EventCategory, string> = {
+const categoryLabelsEn: Record<EventCategory, string> = {
   work: 'Work Shift',
   income: 'Income',
   bill: 'Bills & Expenses',
   note: 'Notes',
 };
 
-const recurrenceLabels: Record<Recurrence, string> = {
+const recurrenceLabelsEn: Record<Recurrence, string> = {
   none: 'One time',
   weekly: 'Weekly',
   biweekly: 'Every 2 weeks',
   monthly: 'Monthly',
+};
+
+const categoryLabelsJa: Record<EventCategory, string> = {
+  work: '勤務シフト',
+  income: '収入',
+  bill: '請求・支出',
+  note: 'メモ',
+};
+
+const recurrenceLabelsJa: Record<Recurrence, string> = {
+  none: '1回のみ',
+  weekly: '毎週',
+  biweekly: '2週間ごと',
+  monthly: '毎月',
 };
 
 const categories: EventCategory[] = [
@@ -102,7 +119,7 @@ const recurrenceOptions: Recurrence[] = [
   'monthly',
 ];
 
-const weekdays = [
+const weekdaysEn = [
   'Sun',
   'Mon',
   'Tue',
@@ -111,6 +128,8 @@ const weekdays = [
   'Fri',
   'Sat',
 ];
+
+const weekdaysJa = ['日', '月', '火', '水', '木', '金', '土'];
 
 type WorkMode = 'single' | 'range';
 
@@ -161,9 +180,9 @@ function addDays(
   );
 }
 
-function formatDate(key: string): string {
+function formatDate(key: string, locale = 'en-US'): string {
   return parseDateKey(key).toLocaleDateString(
-    'en-US',
+    locale,
     {
       month: 'short',
       day: 'numeric',
@@ -188,9 +207,9 @@ function timeToDate(time: string): Date {
   return date;
 }
 
-function formatTime(time: string): string {
+function formatTime(time: string, locale = 'en-US'): string {
   return timeToDate(time).toLocaleTimeString(
-    'en-US',
+    locale,
     {
       hour: 'numeric',
       minute: '2-digit',
@@ -335,6 +354,17 @@ function eventOccursOn(
 // -----------------------------------
 
 export default function HomeScreen() {
+  const { colors, language } = useAppPreferences();
+  const ja = language === 'ja';
+  const tr = (english: string, japanese: string) => ja ? japanese : english;
+  const categoryLabels = ja ? categoryLabelsJa : categoryLabelsEn;
+  const recurrenceLabels = ja ? recurrenceLabelsJa : recurrenceLabelsEn;
+  const weekdays = ja ? weekdaysJa : weekdaysEn;
+  const displayBreakDuration = (minutes: number) =>
+    formatBreakDuration(minutes, language);
+  const displayTime = (time: string) =>
+    formatTime(time, ja ? 'ja-JP' : 'en-US');
+  const styles = useMemo(() => createStyles(colors), [colors]);
   // Calendar state
   const [displayDate, setDisplayDate] =
     useState(() => new Date());
@@ -362,6 +392,13 @@ export default function HomeScreen() {
   // Skip saving events that were merely
   // reloaded from another screen.
   const skipNextSave = useRef(true);
+
+  // The save effect below only re-runs when events change,
+  // so read the current language through a ref.
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   // Saved preferences
   const [currency, setCurrency] =
@@ -550,7 +587,7 @@ export default function HomeScreen() {
 
           if (active) {
             setStorageError(
-              'Unable to refresh saved events.'
+              tr('Unable to refresh saved events.', '保存した予定を読み込めませんでした。')
             );
           }
         }
@@ -582,7 +619,9 @@ export default function HomeScreen() {
 
     saveQueue.current = saveQueue.current
       .catch(() => {})
-      .then(() => saveEvents(events))
+      .then(() =>
+        saveEventsAndReminders(events, languageRef.current)
+      )
       .then(() => {
         setStorageError('');
       })
@@ -593,7 +632,7 @@ export default function HomeScreen() {
         );
 
         setStorageError(
-          'Could not save the latest changes.'
+          tr('Could not save the latest changes.', '変更を保存できませんでした。')
         );
       });
   }, [events, storageReady]);
@@ -610,7 +649,7 @@ export default function HomeScreen() {
 
   const monthName =
     displayDate.toLocaleString(
-      'en-US',
+      ja ? 'ja-JP' : 'en-US',
       { month: 'long' }
     );
 
@@ -718,7 +757,7 @@ export default function HomeScreen() {
     );
 
   const defaultBreakLabel =
-    formatBreakDuration(
+    displayBreakDuration(
       workPreferences
         .defaultBreakMinutes
     );
@@ -951,7 +990,7 @@ export default function HomeScreen() {
 
     if (!title) {
       setFormError(
-        'Please enter an event name.'
+        tr('Please enter an event name.', '予定名を入力してください。')
       );
       return;
     }
@@ -970,7 +1009,7 @@ export default function HomeScreen() {
     ) {
       if (!breakIsValid) {
         setFormError(
-          'An unpaid break cannot be longer than the shift.'
+          tr('An unpaid break cannot be longer than the shift.', '無給休憩を勤務時間より長くすることはできません。')
         );
         return;
       }
@@ -986,7 +1025,7 @@ export default function HomeScreen() {
       } else {
         if (!validRange) {
           setFormError(
-            'Choose a date range of 366 days or less.'
+            tr('Choose a date range of 366 days or less.', '366日以内の期間を選択してください。')
           );
           return;
         }
@@ -995,7 +1034,7 @@ export default function HomeScreen() {
           selectedWeekdays.length === 0
         ) {
           setFormError(
-            'Select at least one weekday.'
+            tr('Select at least one weekday.', '勤務する曜日を1つ以上選んでください。')
           );
           return;
         }
@@ -1007,7 +1046,7 @@ export default function HomeScreen() {
           datesToAdd.length === 0
         ) {
           setFormError(
-            'No shifts match the selected days.'
+            tr('No shifts match the selected days.', '選択した曜日に該当するシフトがありません。')
           );
           return;
         }
@@ -1061,7 +1100,7 @@ export default function HomeScreen() {
       eventCategory === 'bill'
     ) {
       const value =
-        amount.trim();
+        normalizeAmountInput(amount);
 
       const amountPattern =
         currency === 'JPY' ||
@@ -1079,8 +1118,8 @@ export default function HomeScreen() {
         setFormError(
           currency === 'JPY' ||
           currency === 'KRW'
-            ? 'Enter an amount greater than zero without decimals.'
-            : 'Enter a valid amount greater than zero.'
+            ? tr('Enter an amount greater than zero without decimals.', '0より大きい整数を入力してください。')
+            : tr('Enter a valid amount greater than zero.', '0より大きい有効な金額を入力してください。')
         );
 
         return;
@@ -1194,15 +1233,15 @@ export default function HomeScreen() {
       !isRecurring
     ) {
       Alert.alert(
-        'Delete Event',
-        `Delete "${event.title}"?`,
+        tr('Delete Event', '予定を削除'),
+        `${tr("Delete", "削除")} "${event.title}"?`,
         [
           {
-            text: 'Cancel',
+            text: tr('Cancel', 'キャンセル'),
             style: 'cancel',
           },
           {
-            text: 'Delete',
+            text: tr('Delete', '削除'),
             style: 'destructive',
             onPress: () => {
               setEvents(
@@ -1223,15 +1262,15 @@ export default function HomeScreen() {
 
     // Recurring series or overrides
     Alert.alert(
-      'Delete Recurring Event',
-      `How would you like to delete "${event.title}"?`,
+      tr('Delete Recurring Event', '繰り返し予定を削除'),
+      `${tr("How would you like to delete", "削除方法を選んでください")} "${event.title}"?`,
       [
         {
-          text: 'Cancel',
+          text: tr('Cancel', 'キャンセル'),
           style: 'cancel',
         },
         {
-          text: 'This Occurrence',
+          text: tr('This Occurrence', 'この回のみ'),
           onPress: () => {
             setEvents(
               (previous) =>
@@ -1244,19 +1283,19 @@ export default function HomeScreen() {
           },
         },
         {
-          text: 'Entire Series',
+          text: tr('Entire Series', 'すべての繰り返し'),
           style: 'destructive',
           onPress: () => {
             Alert.alert(
-              'Delete Entire Series?',
-              'This removes the recurring schedule and all its customized occurrences.',
+              tr('Delete Entire Series?', '繰り返し予定をすべて削除しますか？'),
+              tr('This removes the recurring schedule and all its customized occurrences.', '繰り返し予定と個別に変更した予定もすべて削除されます。'),
               [
                 {
-                  text: 'Cancel',
+                  text: tr('Cancel', 'キャンセル'),
                   style: 'cancel',
                 },
                 {
-                  text: 'Delete Series',
+                  text: tr('Delete Series', 'すべて削除'),
                   style: 'destructive',
                   onPress: () => {
                     setEvents(
@@ -1333,7 +1372,7 @@ export default function HomeScreen() {
               />
 
               <Text>
-                Loading calendar...
+                {tr('Loading calendar...', 'カレンダーを読み込み中...')}
               </Text>
             </>
           )}
@@ -1355,21 +1394,31 @@ export default function HomeScreen() {
           styles.scrollContent
         }
       >
-        {/* HEADER */}
+        {/* SHIFPAY BRAND HEADER */}
 
-        <View
-          style={styles.header}
-        >
-          <Text
-            style={styles.title}
-          >
-            Shift & Pay
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: colors.text }]}>
+            Shifpay
           </Text>
 
           <Text
-            style={styles.subtitle}
+            style={{
+              fontSize: 21,
+              fontWeight: '600',
+              color: colors.text,
+              marginTop: 3,
+            }}
           >
-            Work • Money • Life
+            シフペイ
+          </Text>
+
+          <Text
+            style={[
+              styles.subtitle,
+              { color: colors.secondaryText, fontStyle: 'italic' },
+            ]}
+          >
+            No Money No Life
           </Text>
         </View>
 
@@ -1542,7 +1591,7 @@ export default function HomeScreen() {
                           +
                           {dayEvents.length -
                             2}{' '}
-                          more
+                          {tr('more', '件追加')}
                         </Text>
                       )}
                     </>
@@ -1597,7 +1646,7 @@ export default function HomeScreen() {
             styles.helperText
           }
         >
-          Tap a date to view or add events.
+          {tr('Tap a date to view or add events.', '日付をタップして予定を確認・追加できます。')}
         </Text>
 
         {storageError !== '' && (
@@ -1666,10 +1715,7 @@ export default function HomeScreen() {
                       styles.modalTitle
                     }
                   >
-                    {monthName}{' '}
-                    {selectedDay},
-                    {' '}
-                    {year}
+                    {formatDate(selectedKey, ja ? 'ja-JP' : 'en-US')}
                   </Text>
 
                   <Text
@@ -1677,7 +1723,7 @@ export default function HomeScreen() {
                       styles.modalSubtitle
                     }
                   >
-                    Daily Events
+                    {tr('Daily Events', 'この日の予定')}
                   </Text>
                 </View>
 
@@ -1703,7 +1749,7 @@ export default function HomeScreen() {
                   styles.sectionTitle
                 }
               >
-                Scheduled Events
+                {tr('Scheduled Events', '登録済みの予定')}
               </Text>
 
               {selectedEvents.length ===
@@ -1713,7 +1759,7 @@ export default function HomeScreen() {
                     styles.noEvents
                   }
                 >
-                  No events scheduled.
+                  {tr('No events scheduled.', '予定はありません。')}
                 </Text>
               ) : (
                 selectedEvents.map(
@@ -1773,11 +1819,11 @@ export default function HomeScreen() {
                                   styles.eventDetails
                                 }
                               >
-                                {formatTime(
+                                {displayTime(
                                   event.startTime
                                 )}
                                 {' – '}
-                                {formatTime(
+                                {displayTime(
                                   event.endTime
                                 )}
                               </Text>
@@ -1790,13 +1836,13 @@ export default function HomeScreen() {
                                       styles.eventDetails
                                     }
                                   >
-                                    Break:{' '}
-                                    {formatBreakDuration(
+                                    {tr("Break:", "休憩:")}{' '}
+                                    {displayBreakDuration(
                                       event.breakMinutes
                                     )}
                                     {event.breakPaid
-                                      ? ' (paid)'
-                                      : ' (unpaid)'}
+                                      ? tr(' (paid)', '（有給）')
+                                      : tr(' (unpaid)', '（無給）')}
                                   </Text>
 
                                   <Text
@@ -1804,7 +1850,7 @@ export default function HomeScreen() {
                                       styles.countedHours
                                     }
                                   >
-                                    Counted:{' '}
+                                    {tr("Counted:", "実働:")}{' '}
                                     {formatHours(
                                       calculateNetShiftHours(
                                         event.startTime,
@@ -1822,8 +1868,7 @@ export default function HomeScreen() {
                                     styles.eventDetails
                                   }
                                 >
-                                  Break not
-                                  recorded
+                                  {tr("Break not recorded", "休憩の記録はありません")}
                                 </Text>
                               )}
                             </>
@@ -1868,7 +1913,7 @@ export default function HomeScreen() {
                               styles.eventDetails
                             }
                           >
-                            Customized occurrence
+                            {tr('Customized occurrence', '個別に変更された予定')}
                           </Text>
                         )}
 
@@ -1912,7 +1957,7 @@ export default function HomeScreen() {
                                   '#2563EB',
                               }}
                             >
-                              Edit
+                              {tr('Edit', '編集')}
                             </Text>
                           </Pressable>
                         )}
@@ -1929,7 +1974,7 @@ export default function HomeScreen() {
                               styles.deleteText
                             }
                           >
-                            Delete
+                            {tr('Delete', '削除')}
                           </Text>
                         </Pressable>
                       </View>
@@ -1945,7 +1990,7 @@ export default function HomeScreen() {
                   styles.sectionTitle
                 }
               >
-                Add New Event
+                {tr('Add New Event', '予定を追加')}
               </Text>
 
               {/* CATEGORY */}
@@ -1955,7 +2000,7 @@ export default function HomeScreen() {
                   styles.fieldLabel
                 }
               >
-                Category
+                {tr('Category', 'カテゴリー')}
               </Text>
 
               <Pressable
@@ -2054,14 +2099,14 @@ export default function HomeScreen() {
               >
                 {eventCategory ===
                 'work'
-                  ? 'Shift Name'
+                  ? tr('Shift Name', 'シフト名')
                   : eventCategory ===
                     'income'
-                  ? 'Income Source'
+                  ? tr('Income Source', '収入名')
                   : eventCategory ===
                     'bill'
-                  ? 'Bill Name'
-                  : 'Note Title'}
+                  ? tr('Bill Name', '支出名')
+                  : tr('Note Title', 'メモのタイトル')}
               </Text>
 
               <TextInput
@@ -2069,14 +2114,14 @@ export default function HomeScreen() {
                 placeholder={
                   eventCategory ===
                   'work'
-                    ? 'Work'
+                    ? tr('Work', '仕事')
                     : eventCategory ===
                       'income'
-                    ? 'Paycheck'
+                    ? tr('Paycheck', '給料')
                     : eventCategory ===
                       'bill'
-                    ? 'Car payment'
-                    : 'Personal reminder'
+                    ? tr('Car payment', '車の支払い')
+                    : tr('Personal reminder', '個人メモ')
                 }
                 placeholderTextColor="#9CA3AF"
                 value={eventTitle}
@@ -2097,7 +2142,7 @@ export default function HomeScreen() {
                       styles.fieldLabel
                     }
                   >
-                    Schedule Type
+                    {tr('Schedule Type', '登録方法')}
                   </Text>
 
                   <View
@@ -2126,7 +2171,7 @@ export default function HomeScreen() {
                             styles.activeModeText,
                         ]}
                       >
-                        Single Day
+                        {tr('Single Day', '1日だけ')}
                       </Text>
                     </Pressable>
 
@@ -2151,7 +2196,7 @@ export default function HomeScreen() {
                             styles.activeModeText,
                         ]}
                       >
-                        Date Range
+                        {tr('Date Range', '期間を指定')}
                       </Text>
                     </Pressable>
                   </View>
@@ -2168,10 +2213,8 @@ export default function HomeScreen() {
                           styles.singleDayText
                         }
                       >
-                        Shift date:{' '}
-                        {formatDate(
-                          selectedKey
-                        )}
+                        {tr("Shift date:", "勤務日:")}{' '}
+                        {formatDate(selectedKey, ja ? 'ja-JP' : 'en-US')}
                       </Text>
                     </View>
                   ) : (
@@ -2193,7 +2236,7 @@ export default function HomeScreen() {
                               styles.fieldLabel
                             }
                           >
-                            Start Date
+                            {tr('Start Date', '開始日')}
                           </Text>
 
                           <Pressable
@@ -2211,9 +2254,7 @@ export default function HomeScreen() {
                                 styles.timeText
                               }
                             >
-                              {formatDate(
-                                rangeStart
-                              )}
+                              {formatDate(rangeStart, ja ? 'ja-JP' : 'en-US')}
                             </Text>
                           </Pressable>
                         </View>
@@ -2228,7 +2269,7 @@ export default function HomeScreen() {
                               styles.fieldLabel
                             }
                           >
-                            End Date
+                            {tr('End Date', '終了日')}
                           </Text>
 
                           <Pressable
@@ -2246,9 +2287,7 @@ export default function HomeScreen() {
                                 styles.timeText
                               }
                             >
-                              {formatDate(
-                                rangeEnd
-                              )}
+                              {formatDate(rangeEnd, ja ? 'ja-JP' : 'en-US')}
                             </Text>
                           </Pressable>
                         </View>
@@ -2261,7 +2300,7 @@ export default function HomeScreen() {
                           styles.fieldLabel
                         }
                       >
-                        Days You Work
+                        {tr('Days You Work', '勤務する曜日')}
                       </Text>
 
                       <View
@@ -2329,7 +2368,7 @@ export default function HomeScreen() {
                           styles.fieldLabel
                         }
                       >
-                        From
+                        {tr('From', '開始')}
                       </Text>
 
                       <Pressable
@@ -2347,7 +2386,7 @@ export default function HomeScreen() {
                             styles.timeText
                           }
                         >
-                          {formatTime(
+                          {displayTime(
                             startTime
                           )}
                         </Text>
@@ -2364,7 +2403,7 @@ export default function HomeScreen() {
                           styles.fieldLabel
                         }
                       >
-                        To
+                        {tr('To', '終了')}
                       </Text>
 
                       <Pressable
@@ -2382,7 +2421,7 @@ export default function HomeScreen() {
                             styles.timeText
                           }
                         >
-                          {formatTime(
+                          {displayTime(
                             endTime
                           )}
                         </Text>
@@ -2395,9 +2434,7 @@ export default function HomeScreen() {
                       styles.hint
                     }
                   >
-                    An earlier end time
-                    means the shift finishes
-                    the next day.
+                    {tr("An earlier end time means the shift finishes the next day.", "終了時刻が開始時刻より早い場合、翌日に終了するシフトとして扱います。")}
                   </Text>
 
                   {/* BREAK DURATION */}
@@ -2407,7 +2444,7 @@ export default function HomeScreen() {
                       styles.fieldLabel
                     }
                   >
-                    Break Duration
+                    {tr('Break Duration', '休憩時間')}
                   </Text>
 
                   <Pressable
@@ -2431,8 +2468,8 @@ export default function HomeScreen() {
                     >
                       {breakChoice ===
                       'default'
-                        ? `Default (${defaultBreakLabel})`
-                        : formatBreakDuration(
+                        ? `${tr("Default", "標準")} (${defaultBreakLabel})`
+                        : displayBreakDuration(
                             breakChoice
                           )}
                     </Text>
@@ -2473,7 +2510,7 @@ export default function HomeScreen() {
                             styles.dropdownText
                           }
                         >
-                          Default (
+                          {tr("Default", "標準")} (
                           {defaultBreakLabel}
                           )
                         </Text>
@@ -2514,7 +2551,7 @@ export default function HomeScreen() {
                                 styles.dropdownText
                               }
                             >
-                              {option.label}
+                              {displayBreakDuration(option.minutes)}
                             </Text>
 
                             {breakChoice ===
@@ -2538,9 +2575,7 @@ export default function HomeScreen() {
                       styles.hint
                     }
                   >
-                    Uses your Settings
-                    default unless you
-                    select another duration.
+                    {tr("Uses your Settings default unless you select another duration.", "特に選択しなければ設定の標準休憩時間を使います。")}
                   </Text>
 
                   {/* BREAK TYPE */}
@@ -2550,7 +2585,7 @@ export default function HomeScreen() {
                       styles.fieldLabel
                     }
                   >
-                    Break Type
+                    {tr('Break Type', '休憩の種類')}
                   </Text>
 
                   <View
@@ -2577,7 +2612,7 @@ export default function HomeScreen() {
                             styles.activeModeText,
                         ]}
                       >
-                        Unpaid
+                        {tr('Unpaid', '無給')}
                       </Text>
                     </Pressable>
 
@@ -2600,7 +2635,7 @@ export default function HomeScreen() {
                             styles.activeModeText,
                         ]}
                       >
-                        Paid
+                        {tr('Paid', '有給')}
                       </Text>
                     </Pressable>
                   </View>
@@ -2617,7 +2652,7 @@ export default function HomeScreen() {
                         styles.previewLabel
                       }
                     >
-                      SHIFT HOURS
+                      {tr('SHIFT HOURS', '勤務時間')}
                     </Text>
 
                     <View
@@ -2630,7 +2665,7 @@ export default function HomeScreen() {
                           styles.previewDescription
                         }
                       >
-                        Shift duration
+                        {tr('Shift duration', '勤務時間（休憩前）')}
                       </Text>
 
                       <Text
@@ -2655,7 +2690,7 @@ export default function HomeScreen() {
                           styles.previewDescription
                         }
                       >
-                        Unpaid break
+                        {tr('Unpaid break', '無給休憩')}
                       </Text>
 
                       <Text
@@ -2664,8 +2699,8 @@ export default function HomeScreen() {
                         }
                       >
                         {breakPaid
-                          ? '0 min'
-                          : `${effectiveBreakMinutes} min`}
+                          ? tr('0 min','0分')
+                          : ja ? `${effectiveBreakMinutes}分` : `${effectiveBreakMinutes} min`}
                       </Text>
                     </View>
 
@@ -2685,7 +2720,7 @@ export default function HomeScreen() {
                           styles.netLabel
                         }
                       >
-                        Counted hours
+                        {tr('Counted hours', '実働時間')}
                       </Text>
 
                       <Text
@@ -2706,9 +2741,7 @@ export default function HomeScreen() {
                         styles.errorText
                       }
                     >
-                      An unpaid break
-                      cannot be longer
-                      than the shift.
+                      {tr("An unpaid break cannot be longer than the shift.", "無給休憩は勤務時間より長くできません。")}
                     </Text>
                   )}
 
@@ -2726,7 +2759,7 @@ export default function HomeScreen() {
                           styles.previewLabel
                         }
                       >
-                        SHIFT PREVIEW
+                        {tr('SHIFT PREVIEW', 'シフトの確認')}
                       </Text>
 
                       {!validRange ? (
@@ -2735,9 +2768,7 @@ export default function HomeScreen() {
                             styles.errorText
                           }
                         >
-                          Select a valid
-                          range of 366
-                          days or less.
+                          {tr("Select a valid range of 366 days or less.", "366日以内の有効な期間を選択してください。")}
                         </Text>
                       ) : (
                         <>
@@ -2747,7 +2778,7 @@ export default function HomeScreen() {
                             }
                           >
                             {matchingWorkDates.length}{' '}
-                            shifts
+                            {tr('shifts', '件のシフト')}
                           </Text>
 
                           <Text
@@ -2755,13 +2786,9 @@ export default function HomeScreen() {
                               styles.previewDescription
                             }
                           >
-                            {formatDate(
-                              rangeStart
-                            )}
+                            {formatDate(rangeStart, ja ? 'ja-JP' : 'en-US')}
                             {' – '}
-                            {formatDate(
-                              rangeEnd
-                            )}
+                            {formatDate(rangeEnd, ja ? 'ja-JP' : 'en-US')}
                           </Text>
 
                           <Text
@@ -2769,11 +2796,11 @@ export default function HomeScreen() {
                               styles.previewDescription
                             }
                           >
-                            {formatTime(
+                            {displayTime(
                               startTime
                             )}
                             {' – '}
-                            {formatTime(
+                            {displayTime(
                               endTime
                             )}
                           </Text>
@@ -2783,8 +2810,7 @@ export default function HomeScreen() {
                               styles.previewDescription
                             }
                           >
-                            Counted per
-                            shift:{' '}
+                            {tr("Counted per shift:", "1シフトの実働:")}{' '}
                             {formatHours(
                               netShiftHours
                             )}
@@ -2797,12 +2823,10 @@ export default function HomeScreen() {
                                 styles.previewDescription
                               }
                             >
-                              First shift:{' '}
-                              {formatDate(
-                                matchingWorkDates[
+                              {tr("First shift:", "最初のシフト:")}{' '}
+                              {formatDate(matchingWorkDates[
                                   0
-                                ]
-                              )}
+                                ], ja ? 'ja-JP' : 'en-US')}
                             </Text>
                           )}
                         </>
@@ -2826,7 +2850,7 @@ export default function HomeScreen() {
                       styles.fieldLabel
                     }
                   >
-                    Amount ({currency})
+                    {tr("Amount (", "金額 (")}{currency})
                   </Text>
 
                   <TextInput
@@ -2854,9 +2878,7 @@ export default function HomeScreen() {
                       styles.hint
                     }
                   >
-                    New entries use
-                    your preferred
-                    currency from Settings.
+                    {tr("New entries use your preferred currency from Settings.", "新しい予定には設定で選んだ通貨を使います。")}
                   </Text>
 
                   <Text
@@ -2864,7 +2886,7 @@ export default function HomeScreen() {
                       styles.fieldLabel
                     }
                   >
-                    Recurring
+                    {tr('Recurring', '繰り返し')}
                   </Text>
 
                   <View
@@ -2921,7 +2943,7 @@ export default function HomeScreen() {
                       styles.fieldLabel
                     }
                   >
-                    Notes (optional)
+                    {tr('Notes (optional)', 'メモ（任意）')}
                   </Text>
 
                   <TextInput
@@ -2929,7 +2951,7 @@ export default function HomeScreen() {
                       styles.input,
                       styles.notesInput,
                     ]}
-                    placeholder="Additional details..."
+                    placeholder={tr('Additional details...', '詳しい内容...')}
                     placeholderTextColor="#9CA3AF"
                     multiline
                     textAlignVertical="top"
@@ -2992,7 +3014,7 @@ export default function HomeScreen() {
                           styles.doneText
                         }
                       >
-                        Done
+                        {tr('Done', '完了')}
                       </Text>
                     </Pressable>
                   </View>
@@ -3030,8 +3052,8 @@ export default function HomeScreen() {
                     'work' &&
                   workMode ===
                     'range'
-                    ? `Add ${matchingWorkDates.length} Shifts`
-                    : 'Add Event'}
+                    ? `${tr("Add", "追加")} ${matchingWorkDates.length} ${tr("Shifts", "件のシフト")}`
+                    : tr('Add Event', '予定を追加')}
                 </Text>
               </Pressable>
             </ScrollView>
@@ -3067,12 +3089,12 @@ export default function HomeScreen() {
 // STYLES
 // -----------------------------------
 
-const styles =
-  StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor:
-        '#F5F7FA',
+        colors.background,
     },
 
     scrollContent: {
@@ -3099,13 +3121,13 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#1F2937',
+        colors.text,
     },
 
     subtitle: {
       fontSize: 14,
       color:
-        '#6B7280',
+        colors.secondaryText,
       marginTop: 5,
     },
 
@@ -3127,14 +3149,14 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#1F2937',
+        colors.text,
     },
 
     arrowButton: {
       width: 40,
       height: 40,
       backgroundColor:
-        '#E5E7EB',
+        colors.border,
       borderRadius: 8,
       alignItems:
         'center',
@@ -3145,7 +3167,7 @@ const styles =
     arrowText: {
       fontSize: 30,
       color:
-        '#1F2937',
+        colors.text,
     },
 
     weekdays: {
@@ -3165,7 +3187,7 @@ const styles =
       textAlign:
         'center',
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     calendarGrid: {
@@ -3185,14 +3207,14 @@ const styles =
       borderWidth:
         0.5,
       borderColor:
-        '#D1D5DB',
+        colors.fieldBorder,
     },
 
     selectedDay: {
       backgroundColor:
-        '#DBEAFE',
+        colors.accentSoft,
       borderColor:
-        '#2563EB',
+        colors.accent,
       borderWidth:
         1.5,
     },
@@ -3202,7 +3224,7 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#1F2937',
+        colors.text,
       textAlign:
         'center',
       marginBottom: 5,
@@ -3222,7 +3244,7 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#FFFFFF',
+        colors.buttonText,
     },
 
     moreText: {
@@ -3230,7 +3252,7 @@ const styles =
       textAlign:
         'center',
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     legend: {
@@ -3261,7 +3283,7 @@ const styles =
     legendText: {
       fontSize: 11,
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     helperText: {
@@ -3269,7 +3291,7 @@ const styles =
         'center',
       fontSize: 13,
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     modalOverlay: {
@@ -3282,7 +3304,7 @@ const styles =
 
     modalContainer: {
       backgroundColor:
-        '#FFFFFF',
+        colors.card,
       maxHeight:
         '85%',
       borderTopLeftRadius:
@@ -3311,20 +3333,20 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#1F2937',
+        colors.text,
     },
 
     modalSubtitle: {
       fontSize: 14,
       color:
-        '#6B7280',
+        colors.secondaryText,
       marginTop: 5,
     },
 
     closeText: {
       fontSize: 23,
       color:
-        '#6B7280',
+        colors.secondaryText,
       padding: 5,
     },
 
@@ -3333,7 +3355,7 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#1F2937',
+        colors.text,
       marginTop: 8,
       marginBottom: 12,
     },
@@ -3341,7 +3363,7 @@ const styles =
     noEvents: {
       fontSize: 14,
       color:
-        '#6B7280',
+        colors.secondaryText,
       marginBottom: 20,
     },
 
@@ -3354,7 +3376,7 @@ const styles =
       padding: 12,
       borderRadius: 8,
       backgroundColor:
-        '#F9FAFB',
+        colors.subtle,
       marginBottom: 10,
     },
 
@@ -3373,20 +3395,20 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#1F2937',
+        colors.text,
     },
 
     eventDetails: {
       fontSize: 12,
       color:
-        '#6B7280',
+        colors.secondaryText,
       marginTop: 4,
     },
 
     countedHours: {
       fontSize: 13,
       color:
-        '#16A34A',
+        colors.positive,
       fontWeight:
         '700',
       marginTop: 5,
@@ -3397,7 +3419,7 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#DC2626',
+        colors.negative,
     },
 
     fieldLabel: {
@@ -3405,7 +3427,7 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#374151',
+        colors.text,
       marginTop: 12,
       marginBottom: 7,
     },
@@ -3413,18 +3435,18 @@ const styles =
     input: {
       borderWidth: 1,
       borderColor:
-        '#D1D5DB',
+        colors.fieldBorder,
       borderRadius: 8,
       padding: 12,
       color:
-        '#1F2937',
+        colors.text,
       fontSize: 15,
     },
 
     dropdownButton: {
       borderWidth: 1,
       borderColor:
-        '#D1D5DB',
+        colors.fieldBorder,
       borderRadius: 8,
       padding: 14,
       flexDirection:
@@ -3438,20 +3460,20 @@ const styles =
     dropdownText: {
       fontSize: 14,
       color:
-        '#1F2937',
+        colors.text,
       flexShrink: 1,
     },
 
     dropdownArrow: {
       fontSize: 18,
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     dropdownList: {
       borderWidth: 1,
       borderColor:
-        '#D1D5DB',
+        colors.fieldBorder,
       borderRadius: 8,
       marginTop: 5,
       overflow:
@@ -3470,13 +3492,13 @@ const styles =
       borderBottomWidth:
         0.5,
       borderBottomColor:
-        '#E5E7EB',
+        colors.border,
     },
 
     checkmark: {
       fontSize: 18,
       color:
-        '#16A34A',
+        colors.positive,
       fontWeight:
         'bold',
     },
@@ -3491,7 +3513,7 @@ const styles =
       flex: 1,
       padding: 13,
       backgroundColor:
-        '#E5E7EB',
+        colors.border,
       borderRadius: 8,
       alignItems:
         'center',
@@ -3499,7 +3521,7 @@ const styles =
 
     activeMode: {
       backgroundColor:
-        '#2563EB',
+        colors.accent,
     },
 
     modeText: {
@@ -3507,17 +3529,17 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#374151',
+        colors.text,
     },
 
     activeModeText: {
       color:
-        '#FFFFFF',
+        colors.buttonText,
     },
 
     singleDayBox: {
       backgroundColor:
-        '#F3F4F6',
+        colors.subtle,
       borderRadius: 8,
       padding: 14,
       marginTop: 12,
@@ -3526,7 +3548,7 @@ const styles =
     singleDayText: {
       fontSize: 14,
       color:
-        '#374151',
+        colors.text,
     },
 
     timeRow: {
@@ -3542,7 +3564,7 @@ const styles =
     timeButton: {
       borderWidth: 1,
       borderColor:
-        '#D1D5DB',
+        colors.fieldBorder,
       borderRadius: 8,
       padding: 12,
       alignItems:
@@ -3557,7 +3579,7 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#1F2937',
+        colors.text,
       textAlign:
         'center',
     },
@@ -3577,13 +3599,13 @@ const styles =
       alignItems:
         'center',
       backgroundColor:
-        '#E5E7EB',
+        colors.border,
       borderRadius: 6,
     },
 
     activeWeekday: {
       backgroundColor:
-        '#2563EB',
+        colors.accent,
     },
 
     weekdayButtonText: {
@@ -3591,25 +3613,25 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#374151',
+        colors.text,
     },
 
     activeWeekdayText: {
       color:
-        '#FFFFFF',
+        colors.buttonText,
     },
 
     hint: {
       fontSize: 12,
       color:
-        '#6B7280',
+        colors.secondaryText,
       lineHeight: 18,
       marginTop: 9,
     },
 
     hoursPreview: {
       backgroundColor:
-        '#F0FDF4',
+        colors.subtle,
       borderRadius: 12,
       padding: 15,
       marginTop: 18,
@@ -3628,7 +3650,7 @@ const styles =
     hoursValue: {
       fontSize: 13,
       color:
-        '#374151',
+        colors.text,
       fontWeight:
         '600',
     },
@@ -3636,7 +3658,7 @@ const styles =
     hoursDivider: {
       height: 1,
       backgroundColor:
-        '#D1D5DB',
+        colors.fieldBorder,
     },
 
     netLabel: {
@@ -3644,7 +3666,7 @@ const styles =
       fontWeight:
         '700',
       color:
-        '#1F2937',
+        colors.text,
     },
 
     netValue: {
@@ -3652,12 +3674,12 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#16A34A',
+        colors.positive,
     },
 
     previewBox: {
       backgroundColor:
-        '#F3F4F6',
+        colors.subtle,
       borderRadius: 12,
       padding: 15,
       marginTop: 18,
@@ -3669,7 +3691,7 @@ const styles =
       fontWeight:
         '700',
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     previewCount: {
@@ -3677,13 +3699,13 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#1F2937',
+        colors.text,
     },
 
     previewDescription: {
       fontSize: 13,
       color:
-        '#6B7280',
+        colors.secondaryText,
     },
 
     recurrenceList: {
@@ -3696,7 +3718,7 @@ const styles =
 
     recurrenceButton: {
       backgroundColor:
-        '#E5E7EB',
+        colors.border,
       borderRadius: 8,
       paddingHorizontal:
         12,
@@ -3706,7 +3728,7 @@ const styles =
 
     activeRecurrence: {
       backgroundColor:
-        '#2563EB',
+        colors.accent,
     },
 
     recurrenceText: {
@@ -3714,12 +3736,12 @@ const styles =
       fontWeight:
         '600',
       color:
-        '#374151',
+        colors.text,
     },
 
     activeRecurrenceText: {
       color:
-        '#FFFFFF',
+        colors.buttonText,
     },
 
     notesInput: {
@@ -3729,7 +3751,7 @@ const styles =
     errorText: {
       fontSize: 13,
       color:
-        '#DC2626',
+        colors.negative,
       marginVertical:
         10,
     },
@@ -3742,14 +3764,14 @@ const styles =
 
     doneText: {
       color:
-        '#2563EB',
+        colors.accent,
       fontWeight:
         'bold',
     },
 
     addButton: {
       backgroundColor:
-        '#2563EB',
+        colors.accent,
       borderRadius: 8,
       padding: 15,
       alignItems:
@@ -3762,6 +3784,7 @@ const styles =
       fontWeight:
         'bold',
       color:
-        '#FFFFFF',
+        colors.buttonText,
     },
-  });
+    });
+}

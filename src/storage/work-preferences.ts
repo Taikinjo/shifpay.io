@@ -93,8 +93,20 @@ export async function saveWorkPreferences(
 // -----------------------------------
 
 export function formatBreakDuration(
-  minutes: number
+  minutes: number,
+  language: 'en' | 'ja' = 'en'
 ): string {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (language === 'ja') {
+    if (minutes === 0) return '休憩なし';
+    if (minutes < 60) return `${minutes}分`;
+    return remainingMinutes === 0
+      ? `${hours}時間`
+      : `${hours}時間${remainingMinutes}分`;
+  }
+
   if (minutes === 0) {
     return 'No break';
   }
@@ -102,9 +114,6 @@ export function formatBreakDuration(
   if (minutes < 60) {
     return `${minutes} minutes`;
   }
-
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
 
   if (remainingMinutes === 0) {
     return hours === 1 ? '1 hour' : `${hours} hours`;

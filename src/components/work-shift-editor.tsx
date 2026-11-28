@@ -1,6 +1,8 @@
 
 import { useState } from 'react';
 
+import { useAppPreferences } from '@/storage/app-preferences';
+
 import {
   KeyboardAvoidingView,
   Modal,
@@ -147,6 +149,8 @@ export default function WorkShiftEditor({
   onSave,
   onCancel,
 }: Props) {
+  const { language } = useAppPreferences();
+
   const [title, setTitle] = useState(
     event.title
   );
@@ -435,9 +439,7 @@ export default function WorkShiftEditor({
               }
             >
               <Text style={styles.pickerText}>
-                {formatBreakDuration(
-                  breakMinutes
-                )}
+                {formatBreakDuration(breakMinutes, language)}
               </Text>
 
               <Text style={styles.arrow}>
@@ -458,7 +460,7 @@ export default function WorkShiftEditor({
                     }}
                   >
                     <Text style={styles.dropdownText}>
-                      {option.label}
+                      {formatBreakDuration(option.minutes, language)}
                     </Text>
 
                     {breakMinutes ===

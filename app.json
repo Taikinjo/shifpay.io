@@ -1,6 +1,7 @@
+
 {
   "expo": {
-    "name": "shift-and-pay",
+    "name": "シフペイ",
     "slug": "shift-and-pay",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -34,7 +35,8 @@
           "imageWidth": 76
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true,

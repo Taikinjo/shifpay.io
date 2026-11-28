@@ -65,3 +65,19 @@ export function formatCurrency(
     currency,
   }).format(amount);
 }
+
+// Clean up typed amounts before validating them:
+// full-width digits from Japanese keyboards
+// (１２３０) become 1230, thousands separators
+// and spaces are removed, and a full-width
+// decimal point becomes ".".
+export function normalizeAmountInput(
+  value: string
+): string {
+  return value
+    .replace(/[０-９]/g, (digit) =>
+      String.fromCharCode(digit.charCodeAt(0) - 0xfee0)
+    )
+    .replace(/[．。]/g, '.')
+    .replace(/[,，、\s　]/g, '');
+}

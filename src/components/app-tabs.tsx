@@ -1,50 +1,54 @@
-
 import { NativeTabs } from 'expo-router/native-tabs';
 
+import { useAppPreferences } from '@/storage/app-preferences';
+
 export function AppTabs() {
+  const { language } = useAppPreferences();
+  const japanese = language === 'ja';
+
   return (
     <NativeTabs>
       {/* Calendar */}
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>
-          Calendar
+          {japanese ? 'カレンダー' : 'Calendar'}
         </NativeTabs.Trigger.Label>
-
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
+          sf="calendar"
+          md="calendar_month"
         />
       </NativeTabs.Trigger>
 
       {/* Overview */}
       <NativeTabs.Trigger name="work">
         <NativeTabs.Trigger.Label>
-          Overview
+          {japanese ? '概要' : 'Overview'}
         </NativeTabs.Trigger.Label>
-
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
+          sf="clock"
+          md="schedule"
         />
       </NativeTabs.Trigger>
 
       {/* Finances */}
       <NativeTabs.Trigger name="income">
         <NativeTabs.Trigger.Label>
-          Finances
+          {japanese ? '家計' : 'Finances'}
         </NativeTabs.Trigger.Label>
-
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
+          sf="wallet.pass"
+          md="account_balance_wallet"
         />
       </NativeTabs.Trigger>
 
       {/* Settings */}
       <NativeTabs.Trigger name="bills">
         <NativeTabs.Trigger.Label>
-          Settings
+          {japanese ? '設定' : 'Settings'}
         </NativeTabs.Trigger.Label>
-
         <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
+          sf="gearshape"
+          md="settings"
         />
       </NativeTabs.Trigger>
     </NativeTabs>

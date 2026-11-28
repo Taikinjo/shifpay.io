@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 
+import { useAppPreferences, type AppColors } from '@/storage/app-preferences';
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -264,7 +265,7 @@ function formatMoney(amount: number): string {
 }
 
 // Display hours as hours and minutes.
-function formatHours(hours: number): string {
+function formatHours(hours: number, ja = false): string {
   const totalMinutes = Math.round(hours * 60);
 
   const wholeHours = Math.floor(
@@ -274,8 +275,8 @@ function formatHours(hours: number): string {
   const minutes = totalMinutes % 60;
 
   return minutes === 0
-    ? `${wholeHours} hrs`
-    : `${wholeHours}h ${minutes}m`;
+    ? ja ? `${wholeHours}時間` : `${wholeHours} hrs`
+    : ja ? `${wholeHours}時間${minutes}分` : `${wholeHours}h ${minutes}m`;
 }
 
 // -----------------------------------
@@ -283,6 +284,9 @@ function formatHours(hours: number): string {
 // -----------------------------------
 
 export default function OverviewScreen() {
+  const { colors, language } = useAppPreferences();
+  const ja = language === 'ja';
+  const styles = useMemo(() => createStyles(colors), [colors]);
   // Selected reporting period.
   const [period, setPeriod] =
     useState<Period>('month');
@@ -334,7 +338,7 @@ export default function OverviewScreen() {
 
           if (active) {
             setError(
-              'Unable to load your saved data.'
+              ja ? 'データを読み込めませんでした。' : 'Unable to load your saved data.'
             );
           }
         } finally {
@@ -372,7 +376,7 @@ export default function OverviewScreen() {
       );
 
       setError(
-        'Unable to save currency preference.'
+        ja ? '通貨設定を保存できませんでした。' : 'Unable to save currency preference.'
       );
     }
   }
@@ -399,14 +403,14 @@ export default function OverviewScreen() {
 
   const periodLabel =
     period === 'month'
-      ? start.toLocaleDateString('en-US', {
+      ? start.toLocaleDateString(ja ? 'ja-JP' : 'en-US', {
           month: 'long',
           year: 'numeric',
         })
-      : `${start.toLocaleDateString('en-US', {
+      : `${start.toLocaleDateString(ja ? 'ja-JP' : 'en-US', {
           month: 'short',
           day: 'numeric',
-        })} – ${end.toLocaleDateString('en-US', {
+        })} – ${end.toLocaleDateString(ja ? 'ja-JP' : 'en-US', {
           month: 'short',
           day: 'numeric',
         })}`;
@@ -445,7 +449,7 @@ export default function OverviewScreen() {
           />
 
           <Text style={styles.helperText}>
-            Loading your overview...
+            {ja ? '概要を読み込み中...' : 'Loading your overview...'}
           </Text>
         </View>
       </SafeAreaView>
@@ -464,11 +468,11 @@ export default function OverviewScreen() {
         {/* Page Header */}
         <View style={styles.header}>
           <Text style={styles.title}>
-            Overview
+            {ja ? '概要' : 'Overview'}
           </Text>
 
           <Text style={styles.subtitle}>
-            Work & Financial Summary
+            {ja ? '勤務・収支の概要' : 'Work & Financial Summary'}
           </Text>
         </View>
 
@@ -478,7 +482,7 @@ export default function OverviewScreen() {
 
         <View style={styles.currencySection}>
           <Text style={styles.currencyLabel}>
-            Display Currency
+            {ja ? '表示通貨' : 'Display Currency'}
           </Text>
 
           <Pressable
@@ -525,9 +529,7 @@ export default function OverviewScreen() {
           )}
 
           <Text style={styles.currencyHint}>
-            Preferred currency for new financial entries.
-            Dashboard money totals are still displayed
-            in USD and do not convert currencies yet.
+            {ja ? '新規登録の通貨設定です。概要の金額は現在、通貨を換算せずに合算されます。' : 'Preferred currency for new entries. Dashboard totals do not convert currencies yet.'}
           </Text>
         </View>
 
@@ -558,7 +560,7 @@ export default function OverviewScreen() {
                   styles.activePeriodText,
               ]}
             >
-              This Month
+              {ja ? '今月' : 'This Month'}
             </Text>
           </Pressable>
 
@@ -577,7 +579,7 @@ export default function OverviewScreen() {
                   styles.activePeriodText,
               ]}
             >
-              This Week
+              {ja ? '今週' : 'This Week'}
             </Text>
           </Pressable>
         </View>
@@ -594,7 +596,7 @@ export default function OverviewScreen() {
           {/* Days Worked */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
-              Days Worked
+              {ja ? '勤務日数' : 'Days Worked'}
             </Text>
 
             <Text style={styles.cardValue}>
@@ -602,14 +604,14 @@ export default function OverviewScreen() {
             </Text>
 
             <Text style={styles.cardHint}>
-              Scheduled workdays
+              {ja ? '勤務予定日数' : 'Scheduled workdays'}
             </Text>
           </View>
 
           {/* Hours Worked */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
-              Hours Worked
+              {ja ? '勤務時間' : 'Hours Worked'}
             </Text>
 
             <Text
@@ -617,18 +619,18 @@ export default function OverviewScreen() {
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              {formatHours(summary.hoursWorked)}
+              {formatHours(summary.hoursWorked, ja)}
             </Text>
 
             <Text style={styles.cardHint}>
-              After unpaid breaks
+              {ja ? '無給休憩を除く' : 'After unpaid breaks'}
             </Text>
           </View>
 
           {/* Income */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
-              Total Income
+              {ja ? '収入合計' : 'Total Income'}
             </Text>
 
             <Text
@@ -643,14 +645,14 @@ export default function OverviewScreen() {
             </Text>
 
             <Text style={styles.cardHint}>
-              Expected income
+              {ja ? '収入予定' : 'Expected income'}
             </Text>
           </View>
 
           {/* Expenses */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
-              Total Expenses
+              {ja ? '支出合計' : 'Total Expenses'}
             </Text>
 
             <Text
@@ -665,7 +667,7 @@ export default function OverviewScreen() {
             </Text>
 
             <Text style={styles.cardHint}>
-              Scheduled bills
+              {ja ? '支払い予定' : 'Scheduled bills'}
             </Text>
           </View>
         </View>
@@ -676,7 +678,7 @@ export default function OverviewScreen() {
 
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>
-            EXPECTED MONEY REMAINING
+            {ja ? '残高予測' : 'EXPECTED MONEY REMAINING'}
           </Text>
 
           <Text
@@ -696,7 +698,7 @@ export default function OverviewScreen() {
           </Text>
 
           <Text style={styles.balanceDescription}>
-            Income minus expenses
+            {ja ? '収入から支出を引いた金額' : 'Income minus expenses'}
           </Text>
 
           {/* Progress Bar */}
@@ -723,7 +725,7 @@ export default function OverviewScreen() {
           ) : (
             <View style={styles.emptyProgress}>
               <Text style={styles.emptyProgressText}>
-                Add income to display the breakdown.
+                {ja ? '内訳を表示するには収入を登録してください。' : 'Add income to display the breakdown.'}
               </Text>
             </View>
           )}
@@ -734,7 +736,7 @@ export default function OverviewScreen() {
               <View style={styles.orangeDot} />
 
               <Text style={styles.legendText}>
-                Expenses
+                {ja ? '支出' : 'Expenses'}
               </Text>
             </View>
 
@@ -742,7 +744,7 @@ export default function OverviewScreen() {
               <View style={styles.greenDot} />
 
               <Text style={styles.legendText}>
-                Remaining
+                {ja ? '残額' : 'Remaining'}
               </Text>
             </View>
           </View>
@@ -750,18 +752,14 @@ export default function OverviewScreen() {
           {summary.expenses > summary.income &&
             summary.income > 0 && (
               <Text style={styles.warningText}>
-                Expenses exceed expected income
-                for this period.
+                {ja ? 'この期間の支出が収入予定を超えています。' : 'Expenses exceed expected income for this period.'}
               </Text>
             )}
         </View>
 
         {/* Footer */}
         <Text style={styles.footerNote}>
-          Work totals use saved shift times and breaks.
-          Financial totals are estimates. Transactions
-          in different currencies must not be treated
-          as a reliable combined balance.
+          {ja ? '勤務時間は保存済みのシフトと休憩から計算しています。異なる通貨を含む金額は正確な残高ではありません。' : 'Work hours use saved shifts and breaks. Financial totals are estimates; mixed currencies are not a reliable combined balance.'}
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -772,10 +770,11 @@ export default function OverviewScreen() {
 // STYLES
 // -----------------------------------
 
-const styles = StyleSheet.create({
+function createStyles(colors: AppColors) {
+  return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F7FA',
+    backgroundColor: colors.background,
   },
 
   content: {
@@ -798,12 +797,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#1F2937',
+    color: colors.text,
   },
 
   subtitle: {
     fontSize: 14,
-    color: '#6B7280',
+    color: colors.secondaryText,
     marginTop: 5,
   },
 
@@ -816,14 +815,14 @@ const styles = StyleSheet.create({
   currencyLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#374151',
+    color: colors.text,
     marginBottom: 8,
   },
 
   currencyButton: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: colors.fieldBorder,
     borderRadius: 10,
     padding: 14,
     flexDirection: 'row',
@@ -833,19 +832,19 @@ const styles = StyleSheet.create({
 
   currencyButtonText: {
     fontSize: 14,
-    color: '#1F2937',
+    color: colors.text,
     flexShrink: 1,
   },
 
   currencyArrow: {
     fontSize: 18,
-    color: '#6B7280',
+    color: colors.secondaryText,
   },
 
   currencyDropdown: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: colors.border,
     borderRadius: 10,
     marginTop: 5,
     overflow: 'hidden',
@@ -857,24 +856,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 14,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#E5E7EB',
+    borderBottomColor: colors.border,
   },
 
   currencyOptionText: {
     fontSize: 14,
-    color: '#374151',
+    color: colors.text,
     flexShrink: 1,
   },
 
   selectedCheck: {
     fontSize: 18,
-    color: '#16A34A',
+    color: colors.positive,
     fontWeight: 'bold',
   },
 
   currencyHint: {
     fontSize: 12,
-    color: '#6B7280',
+    color: colors.secondaryText,
     marginTop: 8,
     lineHeight: 18,
   },
@@ -883,7 +882,7 @@ const styles = StyleSheet.create({
 
   periodSelector: {
     flexDirection: 'row',
-    backgroundColor: '#E5E7EB',
+    backgroundColor: colors.border,
     borderRadius: 10,
     padding: 4,
     marginBottom: 12,
@@ -897,22 +896,22 @@ const styles = StyleSheet.create({
   },
 
   activePeriod: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.accent,
   },
 
   periodText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#4B5563',
+    color: colors.text,
   },
 
   activePeriodText: {
-    color: '#FFFFFF',
+    color: colors.buttonText,
   },
 
   periodLabel: {
     fontSize: 13,
-    color: '#6B7280',
+    color: colors.secondaryText,
     marginBottom: 20,
     textAlign: 'center',
   },
@@ -929,24 +928,24 @@ const styles = StyleSheet.create({
     width: '48%',
     flexGrow: 1,
     padding: 15,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: colors.border,
     minHeight: 145,
     justifyContent: 'space-between',
   },
 
   cardLabel: {
     fontSize: 13,
-    color: '#6B7280',
+    color: colors.secondaryText,
     fontWeight: '500',
   },
 
   cardValue: {
     fontSize: 26,
     fontWeight: 'bold',
-    color: '#1F2937',
+    color: colors.text,
     marginVertical: 12,
   },
 
@@ -957,25 +956,25 @@ const styles = StyleSheet.create({
   },
 
   incomeText: {
-    color: '#16A34A',
+    color: colors.positive,
   },
 
   expenseText: {
-    color: '#DC2626',
+    color: colors.negative,
   },
 
   cardHint: {
     fontSize: 11,
-    color: '#9CA3AF',
+    color: colors.secondaryText,
   },
 
   // Balance Card
 
   balanceCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: colors.border,
     padding: 20,
     marginTop: 20,
   },
@@ -983,7 +982,7 @@ const styles = StyleSheet.create({
   balanceLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#6B7280',
+    color: colors.secondaryText,
   },
 
   balanceValue: {
@@ -994,7 +993,7 @@ const styles = StyleSheet.create({
 
   balanceDescription: {
     fontSize: 13,
-    color: '#6B7280',
+    color: colors.secondaryText,
     marginTop: 5,
     marginBottom: 20,
   },
@@ -1003,7 +1002,7 @@ const styles = StyleSheet.create({
 
   progressTrack: {
     height: 12,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: colors.border,
     borderRadius: 6,
     overflow: 'hidden',
     flexDirection: 'row',
@@ -1016,17 +1015,17 @@ const styles = StyleSheet.create({
 
   remainingProgress: {
     height: '100%',
-    backgroundColor: '#16A34A',
+    backgroundColor: colors.positive,
   },
 
   emptyProgress: {
     padding: 12,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: colors.subtle,
     borderRadius: 8,
   },
 
   emptyProgressText: {
-    color: '#6B7280',
+    color: colors.secondaryText,
     fontSize: 12,
     textAlign: 'center',
   },
@@ -1053,23 +1052,23 @@ const styles = StyleSheet.create({
   greenDot: {
     width: 9,
     height: 9,
-    backgroundColor: '#16A34A',
+    backgroundColor: colors.positive,
     borderRadius: 5,
   },
 
   legendText: {
     fontSize: 12,
-    color: '#6B7280',
+    color: colors.secondaryText,
   },
 
   warningText: {
-    color: '#DC2626',
+    color: colors.negative,
     fontSize: 12,
     marginTop: 15,
   },
 
   footerNote: {
-    color: '#9CA3AF',
+    color: colors.secondaryText,
     fontSize: 12,
     textAlign: 'center',
     lineHeight: 18,
@@ -1078,12 +1077,13 @@ const styles = StyleSheet.create({
 
   helperText: {
     fontSize: 14,
-    color: '#6B7280',
+    color: colors.secondaryText,
   },
 
   errorText: {
     fontSize: 13,
-    color: '#DC2626',
+    color: colors.negative,
     marginBottom: 15,
   },
 });
+}

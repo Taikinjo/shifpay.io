@@ -115,6 +115,11 @@ export function eventOccursOnDate(
     return false;
   }
 
+  // A series that was split ends here.
+  if (event.endDate && targetDate > event.endDate) {
+    return false;
+  }
+
   // An edited occurrence replaces the
   // original on its scheduled date.
   if (
@@ -144,15 +149,23 @@ export function eventOccursOnDate(
   }
 
   if (recurrence === 'monthly') {
-    const originalDate =
-      parseEventDate(event.date);
+    const originalDay =
+      parseEventDate(event.date).getDate();
 
     const target =
       parseEventDate(targetDate);
 
+    // Months without the original day (e.g. the
+    // 31st in April) use their last day instead.
+    const lastDayOfTargetMonth = new Date(
+      target.getFullYear(),
+      target.getMonth() + 1,
+      0
+    ).getDate();
+
     return (
-      originalDate.getDate() ===
-      target.getDate()
+      target.getDate() ===
+      Math.min(originalDay, lastDayOfTargetMonth)
     );
   }
 
@@ -352,24 +365,120 @@ export function editSingleOccurrence(
 // EDIT ENTIRE SERIES
 // -----------------------------------
 
+function addDaysToKey(
+  dateKey: string,
+  days: number
+): string {
+  const date = parseEventDate(dateKey);
+  date.setDate(date.getDate() + days);
+  return makeEventDateKey(date);
+}
+
+function makeSeriesId(): string {
+  return `series-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2)}`;
+}
+
+// Applies changes to a recurring series.
+//
+// If the start date moves later and the series
+// already has past occurrences, those past
+// occurrences are kept: the old series is ended
+// the day before the new start date and a new
+// series begins on the new date. Otherwise the
+// series is edited in place, as before.
 export function editEntireSeries(
   events: CalendarEvent[],
   seriesId: string,
   changes: FinancialEventChanges,
-  recurring: Recurrence
+  recurring: Recurrence,
+  today: string = makeEventDateKey(new Date())
 ): CalendarEvent[] {
-  return events.map((event) => {
-    if (event.id !== seriesId) {
-      return event;
+  const series = events.find(
+    (event) => event.id === seriesId
+  );
+
+  if (!series) {
+    throw new Error(
+      'The original financial series was not found.'
+    );
+  }
+
+  const keepsHistory =
+    series.recurring !== 'none' &&
+    changes.date > series.date &&
+    series.date < today;
+
+  if (!keepsHistory) {
+    return events.map((event) => {
+      if (event.id !== seriesId) {
+        return event;
+      }
+
+      return {
+        ...event,
+        title: changes.title,
+        amount: changes.amount,
+        currency: changes.currency,
+        date: changes.date,
+        recurring,
+      };
+    });
+  }
+
+  const newId = makeSeriesId();
+  const oldEnd = addDaysToKey(changes.date, -1);
+  const belongsToNew = (dateKey: string) =>
+    dateKey >= changes.date;
+
+  const oldExcluded = (series.excludedDates ?? [])
+    .filter((date) => !belongsToNew(date));
+  const newExcluded = (series.excludedDates ?? [])
+    .filter(belongsToNew);
+
+  const endedSeries: CalendarEvent = {
+    ...series,
+    endDate:
+      series.endDate && series.endDate < oldEnd
+        ? series.endDate
+        : oldEnd,
+    excludedDates:
+      oldExcluded.length > 0 ? oldExcluded : undefined,
+  };
+
+  const newSeries: CalendarEvent = {
+    ...series,
+    id: newId,
+    title: changes.title,
+    amount: changes.amount,
+    currency: changes.currency,
+    date: changes.date,
+    recurring,
+    endDate: undefined,
+    excludedDates:
+      newExcluded.length > 0 ? newExcluded : undefined,
+  };
+
+  const updated = events.map((event) => {
+    if (event.id === seriesId) {
+      return endedSeries;
     }
 
-    return {
-      ...event,
-      title: changes.title,
-      amount: changes.amount,
-      currency: changes.currency,
-      date: changes.date,
-      recurring,
-    };
+    // Individually edited occurrences on or after
+    // the new start follow the new series.
+    if (
+      event.seriesId === seriesId &&
+      event.originalOccurrenceDate &&
+      belongsToNew(event.originalOccurrenceDate)
+    ) {
+      return { ...event, seriesId: newId };
+    }
+
+    return event;
   });
+
+  updated.push(newSeries);
+
+  return updated;
 }
