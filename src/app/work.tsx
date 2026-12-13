@@ -26,6 +26,7 @@ import {
 import {
   CURRENCIES,
   DEFAULT_CURRENCY,
+  formatCurrency,
   loadCurrency,
   saveCurrency,
   type CurrencyCode,
@@ -43,6 +44,7 @@ type DashboardSummary = {
   income: number;
   expenses: number;
   remaining: number;
+  excludedCount: number;
 };
 
 function dateKey(date: Date): string {
@@ -156,7 +158,8 @@ function calculateEventHours(
 function calculateSummary(
   events: CalendarEvent[],
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  currency: CurrencyCode
 ): DashboardSummary {
   // A Set prevents counting the same workday twice.
   const workedDates = new Set<string>();
@@ -164,6 +167,7 @@ function calculateSummary(
   let totalHours = 0;
   let totalIncome = 0;
   let totalExpenses = 0;
+  let excludedCount = 0;
 
   const startUTC = Date.UTC(
     startDate.getFullYear(),
@@ -198,6 +202,15 @@ function calculateSummary(
       }
 
       if (
+        (event.category === 'income' || event.category === 'bill') &&
+        event.amount !== undefined &&
+        (event.currency ?? DEFAULT_CURRENCY) !== currency
+      ) {
+        excludedCount++;
+        continue;
+      }
+
+      if (
         event.category === 'income' &&
         event.amount !== undefined
       ) {
@@ -219,21 +232,8 @@ function calculateSummary(
     income: totalIncome,
     expenses: totalExpenses,
     remaining: totalIncome - totalExpenses,
+    excludedCount,
   };
-}
-
-function formatMoney(amount: number): string {
-  const formatted = Math.abs(amount).toLocaleString(
-    'en-US',
-    {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }
-  );
-
-  return amount < 0
-    ? `-$${formatted}`
-    : `$${formatted}`;
 }
 
 function formatHours(hours: number, ja = false): string {
@@ -343,9 +343,10 @@ export default function OverviewScreen() {
   // Calculate totals again when data or
   // selected reporting period changes.
   const summary = useMemo(
-    () => calculateSummary(events, start, end),
+    () => calculateSummary(events, start, end, currency),
     [
       events,
+      currency,
       startKey,
       endKey,
     ]
@@ -462,7 +463,7 @@ export default function OverviewScreen() {
           )}
 
           <Text style={styles.currencyHint}>
-            {ja ? '新規登録の通貨設定です。概要の金額は現在、通貨を換算せずに合算されます。' : 'Preferred currency for new entries. Dashboard totals do not convert currencies yet.'}
+            {ja ? '新規登録と集計に使う通貨です。別の通貨の収支は合計に含まれません。' : 'Used for new entries and these totals. Amounts in other currencies are not included.'}
           </Text>
         </View>
 
@@ -562,7 +563,7 @@ export default function OverviewScreen() {
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              {formatMoney(summary.income)}
+              {formatCurrency(summary.income, currency)}
             </Text>
 
             <Text style={styles.cardHint}>
@@ -583,7 +584,7 @@ export default function OverviewScreen() {
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              {formatMoney(summary.expenses)}
+              {formatCurrency(summary.expenses, currency)}
             </Text>
 
             <Text style={styles.cardHint}>
@@ -591,6 +592,18 @@ export default function OverviewScreen() {
             </Text>
           </View>
         </View>
+
+        {summary.excludedCount > 0 && (
+          <View style={styles.noticeCard}>
+            <Text style={styles.noticeTitle}>
+              {ja ? '別の通貨があります' : 'Other currencies detected'}
+            </Text>
+
+            <Text style={styles.noticeText}>
+              {ja ? `別の通貨の${summary.excludedCount}件は合計に含まれません。` : `${summary.excludedCount} occurrence(s) in other currencies are excluded from these totals.`}
+            </Text>
+          </View>
+        )}
 
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>
@@ -610,7 +623,7 @@ export default function OverviewScreen() {
             numberOfLines={1}
             adjustsFontSizeToFit
           >
-            {formatMoney(summary.remaining)}
+            {formatCurrency(summary.remaining, currency)}
           </Text>
 
           <Text style={styles.balanceDescription}>
@@ -672,7 +685,7 @@ export default function OverviewScreen() {
         </View>
 
         <Text style={styles.footerNote}>
-          {ja ? '勤務時間は保存済みのシフトと休憩から計算しています。異なる通貨を含む金額は正確な残高ではありません。' : 'Work hours use saved shifts and breaks. Financial totals are estimates; mixed currencies are not a reliable combined balance.'}
+          {ja ? '勤務時間は保存済みのシフトと休憩から計算しています。金額は登録済みの予定にもとづく見込みです。' : 'Work hours use saved shifts and breaks. Financial totals are estimates based on your scheduled entries.'}
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -983,6 +996,28 @@ function createStyles(colors: AppColors) {
     fontSize: 13,
     color: colors.negative,
     marginBottom: 15,
+  },
+
+  noticeCard: {
+    backgroundColor: colors.subtle,
+    borderRadius: 10,
+    padding: 15,
+    marginBottom: 15,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+  },
+
+  noticeTitle: {
+    fontSize: 13,
+    color: colors.text,
+    fontWeight: '700',
+    marginBottom: 5,
+  },
+
+  noticeText: {
+    fontSize: 12,
+    color: colors.text,
+    lineHeight: 18,
   },
 });
 }
