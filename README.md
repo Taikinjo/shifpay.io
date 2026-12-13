@@ -4,7 +4,15 @@
 
 [日本語](#概要) | [English](#english)
 
-<!-- スクリーンショットを追加する場合はここに配置してください（例: docs/screenshots/calendar.png） -->
+## スクリーンショット
+
+| カレンダー | 収支管理 | 収支の予定 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/calendar.jpg" width="260" alt="カレンダー画面"> | <img src="docs/screenshots/finances-summary.jpg" width="260" alt="収支管理画面"> | <img src="docs/screenshots/finances-list.jpg" width="260" alt="収支の予定一覧"> |
+
+| 勤務設定（休憩時間） | 言語・テーマ設定 |
+| :---: | :---: |
+| <img src="docs/screenshots/settings-work.jpg" width="260" alt="勤務設定画面"> | <img src="docs/screenshots/settings-language.jpg" width="260" alt="言語・テーマ設定画面"> |
 
 ---
 
