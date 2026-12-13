@@ -35,10 +35,6 @@ import {
   parseEventDate,
 } from '@/storage/recurring-events';
 
-// -----------------------------------
-// TYPES
-// -----------------------------------
-
 type Props = {
   event: CalendarEvent;
   onSave: (updated: CalendarEvent) => void;
@@ -49,10 +45,6 @@ type PickerField =
   | 'date'
   | 'start'
   | 'end';
-
-// -----------------------------------
-// DATE AND TIME HELPERS
-// -----------------------------------
 
 function toDate(time: string): Date {
   const [hours, minutes] =
@@ -140,10 +132,6 @@ function formatHours(hours: number): string {
   return `${wholeHours}h ${minutes}m`;
 }
 
-// -----------------------------------
-// EDITOR COMPONENT
-// -----------------------------------
-
 export default function WorkShiftEditor({
   event,
   onSave,
@@ -186,10 +174,6 @@ export default function WorkShiftEditor({
   const [error, setError] =
     useState('');
 
-  // -----------------------------------
-  // HOURS PREVIEW
-  // -----------------------------------
-
   const grossMinutes = getGrossMinutes(
     startTime,
     endTime
@@ -204,10 +188,6 @@ export default function WorkShiftEditor({
 
   const overnight =
     endTime <= startTime;
-
-  // -----------------------------------
-  // PICKER HELPERS
-  // -----------------------------------
 
   function getPickerDate(
     field: PickerField
@@ -271,10 +251,6 @@ export default function WorkShiftEditor({
     setIosPicker(field);
   }
 
-  // -----------------------------------
-  // SAVE SHIFT
-  // -----------------------------------
-
   function saveShift() {
     const cleanTitle = title.trim();
 
@@ -317,10 +293,6 @@ export default function WorkShiftEditor({
     onSave(updatedEvent);
   }
 
-  // -----------------------------------
-  // SCREEN
-  // -----------------------------------
-
   return (
     <Modal
       visible
@@ -341,7 +313,6 @@ export default function WorkShiftEditor({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}
           >
-            {/* HEADER */}
             <View style={styles.header}>
               <Text style={styles.title}>
                 Edit Work Shift
@@ -354,7 +325,6 @@ export default function WorkShiftEditor({
               </Pressable>
             </View>
 
-            {/* SHIFT NAME */}
             <Text style={styles.label}>
               Shift Name
             </Text>
@@ -370,7 +340,6 @@ export default function WorkShiftEditor({
               placeholderTextColor="#9CA3AF"
             />
 
-            {/* SHIFT DATE */}
             <Text style={styles.label}>
               Shift Date
             </Text>
@@ -384,7 +353,6 @@ export default function WorkShiftEditor({
               </Text>
             </Pressable>
 
-            {/* START / END TIME */}
             <View style={styles.timeRow}>
               <View style={styles.timeColumn}>
                 <Text style={styles.label}>
@@ -427,7 +395,6 @@ export default function WorkShiftEditor({
               </Text>
             )}
 
-            {/* BREAK DURATION */}
             <Text style={styles.label}>
               Break Duration
             </Text>
@@ -474,7 +441,6 @@ export default function WorkShiftEditor({
               </View>
             )}
 
-            {/* BREAK TYPE */}
             <Text style={styles.label}>
               Break Type
             </Text>
@@ -525,7 +491,6 @@ export default function WorkShiftEditor({
               </Pressable>
             </View>
 
-            {/* HOURS SUMMARY */}
             <View style={styles.summary}>
               <Text style={styles.summaryHeading}>
                 SHIFT HOURS
@@ -566,7 +531,6 @@ export default function WorkShiftEditor({
               </View>
             </View>
 
-            {/* IOS PICKER */}
             {Platform.OS === 'ios' &&
               iosPicker !== null && (
                 <View>
@@ -601,14 +565,12 @@ export default function WorkShiftEditor({
                 </View>
               )}
 
-            {/* ERROR MESSAGE */}
             {error !== '' && (
               <Text style={styles.errorText}>
                 {error}
               </Text>
             )}
 
-            {/* ACTION BUTTONS */}
             <View style={styles.actions}>
               <Pressable
                 style={styles.cancelButton}
@@ -634,10 +596,6 @@ export default function WorkShiftEditor({
     </Modal>
   );
 }
-
-// -----------------------------------
-// STYLES
-// -----------------------------------
 
 const styles = StyleSheet.create({
   overlay: {

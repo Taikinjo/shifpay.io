@@ -1,4 +1,3 @@
-// src/storage/notification-preferences.ts
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEY = '@shifpay/notification-preferences-v1';

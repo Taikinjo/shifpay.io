@@ -1,18 +1,10 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// -----------------------------------
-// TYPES
-// -----------------------------------
-
 export type WorkPreferences = {
   defaultBreakMinutes: number;
   defaultBreakPaid: boolean;
 };
-
-// -----------------------------------
-// DEFAULT SETTINGS
-// -----------------------------------
 
 export const DEFAULT_WORK_PREFERENCES: WorkPreferences = {
   defaultBreakMinutes: 30,
@@ -30,13 +22,8 @@ export const BREAK_OPTIONS = [
   { minutes: 120, label: '2 hours' },
 ] as const;
 
-// -----------------------------------
-// STORAGE
-// -----------------------------------
-
 const STORAGE_KEY = '@shift-and-pay/work-preferences-v1';
 
-// Load saved work preferences
 export async function loadWorkPreferences(): Promise<WorkPreferences> {
   const saved = await AsyncStorage.getItem(STORAGE_KEY);
 
@@ -78,7 +65,6 @@ export async function loadWorkPreferences(): Promise<WorkPreferences> {
   }
 }
 
-// Save work preferences
 export async function saveWorkPreferences(
   preferences: WorkPreferences
 ): Promise<void> {
@@ -87,10 +73,6 @@ export async function saveWorkPreferences(
     JSON.stringify(preferences)
   );
 }
-
-// -----------------------------------
-// DISPLAY HELPERS
-// -----------------------------------
 
 export function formatBreakDuration(
   minutes: number,
@@ -121,10 +103,6 @@ export function formatBreakDuration(
 
   return `${hours}h ${remainingMinutes}m`;
 }
-
-// -----------------------------------
-// WORK HOURS CALCULATION
-// -----------------------------------
 
 export function calculateNetShiftHours(
   startTime: string,

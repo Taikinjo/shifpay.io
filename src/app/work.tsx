@@ -35,10 +35,6 @@ import {
   calculateNetShiftHours,
 } from '@/storage/work-preferences';
 
-// -----------------------------------
-// TYPES
-// -----------------------------------
-
 type Period = 'month' | 'week';
 
 type DashboardSummary = {
@@ -48,10 +44,6 @@ type DashboardSummary = {
   expenses: number;
   remaining: number;
 };
-
-// -----------------------------------
-// DATE HELPERS
-// -----------------------------------
 
 function dateKey(date: Date): string {
   const year = date.getFullYear();
@@ -122,10 +114,6 @@ function getPeriodDates(period: Period) {
   return { start, end };
 }
 
-  // -----------------------------------
-  // RECURRING EVENTS
-  // -----------------------------------
-
   function eventOccursOn(
     event: CalendarEvent,
     targetKey: string
@@ -135,10 +123,6 @@ function getPeriodDates(period: Period) {
       targetKey
     );
   }
-
-// -----------------------------------
-// WORK HOURS
-// -----------------------------------
 
 function calculateEventHours(
   event: CalendarEvent
@@ -168,10 +152,6 @@ function calculateEventHours(
     breakPaid
   );
 }
-
-// -----------------------------------
-// DASHBOARD CALCULATIONS
-// -----------------------------------
 
 function calculateSummary(
   events: CalendarEvent[],
@@ -211,15 +191,12 @@ function calculateSummary(
     );
 
     for (const event of dayEvents) {
-      // WORK
       if (event.category === 'work') {
         workedDates.add(currentKey);
 
-        // NEW: Use break-adjusted hours.
         totalHours += calculateEventHours(event);
       }
 
-      // INCOME
       if (
         event.category === 'income' &&
         event.amount !== undefined
@@ -227,7 +204,6 @@ function calculateSummary(
         totalIncome += event.amount;
       }
 
-      // BILLS
       if (
         event.category === 'bill' &&
         event.amount !== undefined
@@ -246,10 +222,6 @@ function calculateSummary(
   };
 }
 
-// -----------------------------------
-// DISPLAY HELPERS
-// -----------------------------------
-
 function formatMoney(amount: number): string {
   const formatted = Math.abs(amount).toLocaleString(
     'en-US',
@@ -264,7 +236,6 @@ function formatMoney(amount: number): string {
     : `$${formatted}`;
 }
 
-// Display hours as hours and minutes.
 function formatHours(hours: number, ja = false): string {
   const totalMinutes = Math.round(hours * 60);
 
@@ -279,36 +250,24 @@ function formatHours(hours: number, ja = false): string {
     : ja ? `${wholeHours}時間${minutes}分` : `${wholeHours}h ${minutes}m`;
 }
 
-// -----------------------------------
-// OVERVIEW SCREEN
-// -----------------------------------
-
 export default function OverviewScreen() {
   const { colors, language } = useAppPreferences();
   const ja = language === 'ja';
   const styles = useMemo(() => createStyles(colors), [colors]);
-  // Selected reporting period.
   const [period, setPeriod] =
     useState<Period>('month');
 
-  // Saved Calendar events.
   const [events, setEvents] =
     useState<CalendarEvent[]>([]);
 
-  // Saved currency preference.
   const [currency, setCurrency] =
     useState<CurrencyCode>(DEFAULT_CURRENCY);
 
   const [currencyMenuOpen, setCurrencyMenuOpen] =
     useState(false);
 
-  // Loading and error messages.
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  // -----------------------------------
-  // REFRESH SAVED DATA
-  // -----------------------------------
 
   useFocusEffect(
     useCallback(() => {
@@ -319,7 +278,6 @@ export default function OverviewScreen() {
         setError('');
 
         try {
-          // Load Calendar and Currency settings together.
           const [savedEvents, savedCurrency] =
             await Promise.all([
               loadEvents(),
@@ -356,10 +314,6 @@ export default function OverviewScreen() {
     }, [])
   );
 
-  // -----------------------------------
-  // SAVE SELECTED CURRENCY
-  // -----------------------------------
-
   async function selectCurrency(
     selectedCurrency: CurrencyCode
   ) {
@@ -380,10 +334,6 @@ export default function OverviewScreen() {
       );
     }
   }
-
-  // -----------------------------------
-  // REPORTING PERIOD
-  // -----------------------------------
 
   const { start, end } = getPeriodDates(period);
 
@@ -415,10 +365,6 @@ export default function OverviewScreen() {
           day: 'numeric',
         })}`;
 
-  // -----------------------------------
-  // FINANCIAL PROGRESS BAR
-  // -----------------------------------
-
   const expensePercentage =
     summary.income > 0
       ? Math.min(
@@ -434,10 +380,6 @@ export default function OverviewScreen() {
     summary.income > 0
       ? Math.max(0, 100 - expensePercentage)
       : 0;
-
-  // -----------------------------------
-  // LOADING SCREEN
-  // -----------------------------------
 
   if (loading) {
     return (
@@ -456,16 +398,11 @@ export default function OverviewScreen() {
     );
   }
 
-  // -----------------------------------
-  // OVERVIEW UI
-  // -----------------------------------
-
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.content}
       >
-        {/* Page Header */}
         <View style={styles.header}>
           <Text style={styles.title}>
             {ja ? '概要' : 'Overview'}
@@ -475,10 +412,6 @@ export default function OverviewScreen() {
             {ja ? '勤務・収支の概要' : 'Work & Financial Summary'}
           </Text>
         </View>
-
-        {/* -----------------------------------
-            CURRENCY SELECTOR
-        ----------------------------------- */}
 
         <View style={styles.currencySection}>
           <Text style={styles.currencyLabel}>
@@ -533,16 +466,11 @@ export default function OverviewScreen() {
           </Text>
         </View>
 
-        {/* Error Message */}
         {error !== '' && (
           <Text style={styles.errorText}>
             {error}
           </Text>
         )}
-
-        {/* -----------------------------------
-            PERIOD SELECTOR
-        ----------------------------------- */}
 
         <View style={styles.periodSelector}>
           <Pressable
@@ -588,12 +516,7 @@ export default function OverviewScreen() {
           {periodLabel}
         </Text>
 
-        {/* -----------------------------------
-            DASHBOARD CARDS
-        ----------------------------------- */}
-
         <View style={styles.cardsGrid}>
-          {/* Days Worked */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               {ja ? '勤務日数' : 'Days Worked'}
@@ -608,7 +531,6 @@ export default function OverviewScreen() {
             </Text>
           </View>
 
-          {/* Hours Worked */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               {ja ? '勤務時間' : 'Hours Worked'}
@@ -627,7 +549,6 @@ export default function OverviewScreen() {
             </Text>
           </View>
 
-          {/* Income */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               {ja ? '収入合計' : 'Total Income'}
@@ -649,7 +570,6 @@ export default function OverviewScreen() {
             </Text>
           </View>
 
-          {/* Expenses */}
           <View style={styles.card}>
             <Text style={styles.cardLabel}>
               {ja ? '支出合計' : 'Total Expenses'}
@@ -671,10 +591,6 @@ export default function OverviewScreen() {
             </Text>
           </View>
         </View>
-
-        {/* -----------------------------------
-            MONEY REMAINING
-        ----------------------------------- */}
 
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>
@@ -701,7 +617,6 @@ export default function OverviewScreen() {
             {ja ? '収入から支出を引いた金額' : 'Income minus expenses'}
           </Text>
 
-          {/* Progress Bar */}
           {summary.income > 0 ? (
             <View style={styles.progressTrack}>
               <View
@@ -730,7 +645,6 @@ export default function OverviewScreen() {
             </View>
           )}
 
-          {/* Legend */}
           <View style={styles.progressLegend}>
             <View style={styles.legendItem}>
               <View style={styles.orangeDot} />
@@ -757,7 +671,6 @@ export default function OverviewScreen() {
             )}
         </View>
 
-        {/* Footer */}
         <Text style={styles.footerNote}>
           {ja ? '勤務時間は保存済みのシフトと休憩から計算しています。異なる通貨を含む金額は正確な残高ではありません。' : 'Work hours use saved shifts and breaks. Financial totals are estimates; mixed currencies are not a reliable combined balance.'}
         </Text>
@@ -765,10 +678,6 @@ export default function OverviewScreen() {
     </SafeAreaView>
   );
 }
-
-// -----------------------------------
-// STYLES
-// -----------------------------------
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
@@ -805,8 +714,6 @@ function createStyles(colors: AppColors) {
     color: colors.secondaryText,
     marginTop: 5,
   },
-
-  // Currency Selector
 
   currencySection: {
     marginBottom: 20,
@@ -878,8 +785,6 @@ function createStyles(colors: AppColors) {
     lineHeight: 18,
   },
 
-  // Period Selector
-
   periodSelector: {
     flexDirection: 'row',
     backgroundColor: colors.border,
@@ -915,8 +820,6 @@ function createStyles(colors: AppColors) {
     marginBottom: 20,
     textAlign: 'center',
   },
-
-  // Dashboard Cards
 
   cardsGrid: {
     flexDirection: 'row',
@@ -968,8 +871,6 @@ function createStyles(colors: AppColors) {
     color: colors.secondaryText,
   },
 
-  // Balance Card
-
   balanceCard: {
     backgroundColor: colors.card,
     borderRadius: 15,
@@ -997,8 +898,6 @@ function createStyles(colors: AppColors) {
     marginTop: 5,
     marginBottom: 20,
   },
-
-  // Financial Progress
 
   progressTrack: {
     height: 12,

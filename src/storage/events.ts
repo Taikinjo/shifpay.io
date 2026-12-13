@@ -3,10 +3,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { CurrencyCode } from '@/storage/currency';
 
-// -----------------------------------
-// EVENT TYPES
-// -----------------------------------
-
 export type EventCategory =
   | 'work'
   | 'income'
@@ -25,25 +21,17 @@ export type CalendarEvent = {
   title: string;
   category: EventCategory;
 
-  // Work shifts
   startTime?: string;
   endTime?: string;
   breakMinutes?: number;
   breakPaid?: boolean;
 
-  // Financial information
   amount?: number;
   currency?: CurrencyCode;
 
-  // Scheduling
   recurring: Recurrence;
 
-  // Additional information
   notes?: string;
-
-  // -----------------------------------
-  // NEW: RECURRING EVENT EXCEPTIONS
-  // -----------------------------------
 
   // Dates that should no longer use
   // the original recurring event.
@@ -62,10 +50,6 @@ export type CalendarEvent = {
   // keep their original schedule.
   endDate?: string;
 };
-
-// -----------------------------------
-// STORAGE
-// -----------------------------------
 
 // Keep the existing key so we do not
 // erase previously saved events.

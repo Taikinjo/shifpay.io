@@ -66,10 +66,6 @@ import {
   deleteSingleOccurrence,
 } from '@/storage/event-deletion';
 
-// -----------------------------------
-// CONSTANTS
-// -----------------------------------
-
 const categoryColors: Record<EventCategory, string> = {
   work: '#2563EB',
   income: '#16A34A',
@@ -140,10 +136,6 @@ type PickerField =
   | 'rangeEnd';
 
 type BreakChoice = 'default' | number;
-
-// -----------------------------------
-// DATE HELPERS
-// -----------------------------------
 
 function getDateKey(
   year: number,
@@ -254,10 +246,6 @@ function formatHours(hours: number): string {
   return `${wholeHours}h ${remainingMinutes}m`;
 }
 
-// -----------------------------------
-// CURRENCY HELPERS
-// -----------------------------------
-
 function getEventCurrency(
   event: CalendarEvent
 ): CurrencyCode {
@@ -270,10 +258,6 @@ function formatMoney(
 ): string {
   return formatCurrency(amount, currency);
 }
-
-// -----------------------------------
-// WORK DATE RANGES
-// -----------------------------------
 
 function getRangeLength(
   startKey: string,
@@ -335,10 +319,6 @@ function getWorkDates(
   return result;
 }
 
-// -----------------------------------
-// RECURRING EVENTS
-// -----------------------------------
-
 function eventOccursOn(
   event: CalendarEvent,
   targetKey: string
@@ -348,10 +328,6 @@ function eventOccursOn(
     targetKey
   );
 }
-
-// -----------------------------------
-// MAIN SCREEN
-// -----------------------------------
 
 export default function HomeScreen() {
   const { colors, language } = useAppPreferences();
@@ -365,7 +341,6 @@ export default function HomeScreen() {
   const displayTime = (time: string) =>
     formatTime(time, ja ? 'ja-JP' : 'en-US');
   const styles = useMemo(() => createStyles(colors), [colors]);
-  // Calendar state
   const [displayDate, setDisplayDate] =
     useState(() => new Date());
 
@@ -374,7 +349,6 @@ export default function HomeScreen() {
       () => new Date().getDate()
     );
 
-  // Saved events
   const [events, setEvents] =
     useState<CalendarEvent[]>([]);
 
@@ -400,7 +374,6 @@ export default function HomeScreen() {
     languageRef.current = language;
   }, [language]);
 
-  // Saved preferences
   const [currency, setCurrency] =
     useState<CurrencyCode>(
       DEFAULT_CURRENCY
@@ -413,7 +386,6 @@ export default function HomeScreen() {
     ...DEFAULT_WORK_PREFERENCES,
   });
 
-  // Day popup
   const [
     modalVisible,
     setModalVisible,
@@ -429,13 +401,11 @@ export default function HomeScreen() {
     setBreakOpen,
   ] = useState(false);
 
-  // Work shift editor
   const [
     shiftToEdit,
     setShiftToEdit,
   ] = useState<CalendarEvent | null>(null);
 
-  // Event form
   const [eventTitle, setEventTitle] =
     useState('');
 
@@ -450,7 +420,6 @@ export default function HomeScreen() {
   const [formError, setFormError] =
     useState('');
 
-  // Work scheduling
   const [
     workMode,
     setWorkMode,
@@ -475,7 +444,6 @@ export default function HomeScreen() {
     1, 2, 3, 4, 5,
   ]);
 
-  // Break settings for new shifts
   const [
     breakChoice,
     setBreakChoice,
@@ -486,7 +454,6 @@ export default function HomeScreen() {
     setBreakPaid,
   ] = useState(false);
 
-  // Income and bills
   const [amount, setAmount] =
     useState('');
 
@@ -495,15 +462,10 @@ export default function HomeScreen() {
     setRecurring,
   ] = useState<Recurrence>('none');
 
-  // iOS picker
   const [
     iosPicker,
     setIosPicker,
   ] = useState<PickerField | null>(null);
-
-  // -----------------------------------
-  // REFRESH PREFERENCES
-  // -----------------------------------
 
   useFocusEffect(
     useCallback(() => {
@@ -553,10 +515,6 @@ export default function HomeScreen() {
     }, [modalVisible])
   );
 
-  // -----------------------------------
-  // LOAD AND REFRESH EVENTS
-  // -----------------------------------
-
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -601,10 +559,6 @@ export default function HomeScreen() {
     }, [])
   );
 
-  // -----------------------------------
-  // SAVE EVENTS
-  // -----------------------------------
-
   useEffect(() => {
     if (!storageReady) {
       return;
@@ -636,10 +590,6 @@ export default function HomeScreen() {
         );
       });
   }, [events, storageReady]);
-
-  // -----------------------------------
-  // CALENDAR CALCULATIONS
-  // -----------------------------------
 
   const year =
     displayDate.getFullYear();
@@ -701,10 +651,6 @@ export default function HomeScreen() {
       selectedKey
     );
 
-  // -----------------------------------
-  // WORK RANGE PREVIEW
-  // -----------------------------------
-
   const rangeLength =
     rangeStart && rangeEnd
       ? getRangeLength(
@@ -726,10 +672,6 @@ export default function HomeScreen() {
           selectedWeekdays
         )
       : [];
-
-  // -----------------------------------
-  // BREAK CALCULATIONS
-  // -----------------------------------
 
   const effectiveBreakMinutes =
     breakChoice === 'default'
@@ -761,10 +703,6 @@ export default function HomeScreen() {
       workPreferences
         .defaultBreakMinutes
     );
-
-  // -----------------------------------
-  // CALENDAR NAVIGATION
-  // -----------------------------------
 
   function changeMonth(
     direction: number
@@ -856,10 +794,6 @@ export default function HomeScreen() {
           : [...previous, day]
     );
   }
-
-  // -----------------------------------
-  // DATE AND TIME PICKERS
-  // -----------------------------------
 
   function updatePickerValue(
     field: PickerField,
@@ -980,10 +914,6 @@ export default function HomeScreen() {
     );
   }
 
-  // -----------------------------------
-  // ADD EVENTS
-  // -----------------------------------
-
   function addEvent() {
     const title =
       eventTitle.trim();
@@ -1003,7 +933,6 @@ export default function HomeScreen() {
         .toString(36)
         .slice(2);
 
-    // WORK SHIFTS
     if (
       eventCategory === 'work'
     ) {
@@ -1091,7 +1020,6 @@ export default function HomeScreen() {
       return;
     }
 
-    // FINANCIAL VALIDATION
     let parsedAmount:
       number | undefined;
 
@@ -1169,10 +1097,6 @@ export default function HomeScreen() {
     resetForm(selectedKey);
   }
 
-  // -----------------------------------
-  // EDIT WORK SHIFTS
-  // -----------------------------------
-
   function openShiftEditor(
     event: CalendarEvent
   ) {
@@ -1209,10 +1133,6 @@ export default function HomeScreen() {
   function cancelShiftEditing() {
     setShiftToEdit(null);
   }
-
-  // -----------------------------------
-  // DELETE EVENTS
-  // -----------------------------------
 
   function deleteEvent(
     event: CalendarEvent
@@ -1315,10 +1235,6 @@ export default function HomeScreen() {
     );
   }
 
-  // -----------------------------------
-  // EVENT PREVIEW
-  // -----------------------------------
-
   function eventPreview(
     event: CalendarEvent
   ): string {
@@ -1341,10 +1257,6 @@ export default function HomeScreen() {
 
     return event.title;
   }
-
-  // -----------------------------------
-  // INITIAL LOADING
-  // -----------------------------------
 
   if (!storageReady) {
     return (
@@ -1381,10 +1293,6 @@ export default function HomeScreen() {
     );
   }
 
-  // -----------------------------------
-  // CALENDAR SCREEN
-  // -----------------------------------
-
   return (
     <SafeAreaView
       style={styles.container}
@@ -1394,7 +1302,6 @@ export default function HomeScreen() {
           styles.scrollContent
         }
       >
-        {/* SHIFPAY BRAND HEADER */}
 
         <View style={styles.header}>
           <Text style={[styles.title, { color: colors.text }]}>
@@ -1421,8 +1328,6 @@ export default function HomeScreen() {
             No Money No Life
           </Text>
         </View>
-
-        {/* MONTH NAVIGATION */}
 
         <View
           style={
@@ -1472,8 +1377,6 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* WEEKDAYS */}
-
         <View
           style={styles.weekdays}
         >
@@ -1490,8 +1393,6 @@ export default function HomeScreen() {
             )
           )}
         </View>
-
-        {/* CALENDAR GRID */}
 
         <View
           style={
@@ -1602,8 +1503,6 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {/* LEGEND */}
-
         <View
           style={styles.legend}
         >
@@ -1660,10 +1559,6 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
-      {/* -----------------------------------
-          DAY POPUP
-      ----------------------------------- */}
-
       <Modal
         visible={modalVisible}
         transparent
@@ -1702,7 +1597,6 @@ export default function HomeScreen() {
                 styles.modalContent
               }
             >
-              {/* DATE HEADER */}
 
               <View
                 style={
@@ -1741,8 +1635,6 @@ export default function HomeScreen() {
                   </Text>
                 </Pressable>
               </View>
-
-              {/* SCHEDULED EVENTS */}
 
               <Text
                 style={
@@ -1806,8 +1698,6 @@ export default function HomeScreen() {
                             event.category
                           ]}
                         </Text>
-
-                        {/* WORK DETAILS */}
 
                         {event.category ===
                           'work' &&
@@ -1874,8 +1764,6 @@ export default function HomeScreen() {
                             </>
                           )}
 
-                        {/* FINANCIAL DETAILS */}
-
                         {event.amount !==
                           undefined && (
                           <Text
@@ -1891,8 +1779,6 @@ export default function HomeScreen() {
                             )}
                           </Text>
                         )}
-
-                        {/* RECURRENCE */}
 
                         {event.recurring !==
                           'none' && (
@@ -1917,8 +1803,6 @@ export default function HomeScreen() {
                           </Text>
                         )}
 
-                        {/* NOTES */}
-
                         {event.notes && (
                           <Text
                             style={
@@ -1929,8 +1813,6 @@ export default function HomeScreen() {
                           </Text>
                         )}
                       </View>
-
-                      {/* EDIT / DELETE */}
 
                       <View
                         style={{
@@ -1983,8 +1865,6 @@ export default function HomeScreen() {
                 )
               )}
 
-              {/* ADD EVENT */}
-
               <Text
                 style={
                   styles.sectionTitle
@@ -1992,8 +1872,6 @@ export default function HomeScreen() {
               >
                 {tr('Add New Event', '予定を追加')}
               </Text>
-
-              {/* CATEGORY */}
 
               <Text
                 style={
@@ -2090,8 +1968,6 @@ export default function HomeScreen() {
                 </View>
               )}
 
-              {/* EVENT NAME */}
-
               <Text
                 style={
                   styles.fieldLabel
@@ -2129,10 +2005,6 @@ export default function HomeScreen() {
                   setEventTitle
                 }
               />
-
-              {/* -----------------------------------
-                  WORK FORM
-              ----------------------------------- */}
 
               {eventCategory ===
                 'work' && (
@@ -2219,7 +2091,6 @@ export default function HomeScreen() {
                     </View>
                   ) : (
                     <>
-                      {/* DATE RANGE */}
 
                       <View
                         style={
@@ -2293,8 +2164,6 @@ export default function HomeScreen() {
                         </View>
                       </View>
 
-                      {/* WEEKDAY SELECTOR */}
-
                       <Text
                         style={
                           styles.fieldLabel
@@ -2350,8 +2219,6 @@ export default function HomeScreen() {
                       </View>
                     </>
                   )}
-
-                  {/* SHIFT TIMES */}
 
                   <View
                     style={
@@ -2436,8 +2303,6 @@ export default function HomeScreen() {
                   >
                     {tr("An earlier end time means the shift finishes the next day.", "終了時刻が開始時刻より早い場合、翌日に終了するシフトとして扱います。")}
                   </Text>
-
-                  {/* BREAK DURATION */}
 
                   <Text
                     style={
@@ -2578,8 +2443,6 @@ export default function HomeScreen() {
                     {tr("Uses your Settings default unless you select another duration.", "特に選択しなければ設定の標準休憩時間を使います。")}
                   </Text>
 
-                  {/* BREAK TYPE */}
-
                   <Text
                     style={
                       styles.fieldLabel
@@ -2639,8 +2502,6 @@ export default function HomeScreen() {
                       </Text>
                     </Pressable>
                   </View>
-
-                  {/* HOURS PREVIEW */}
 
                   <View
                     style={
@@ -2745,8 +2606,6 @@ export default function HomeScreen() {
                     </Text>
                   )}
 
-                  {/* RANGE PREVIEW */}
-
                   {workMode ===
                     'range' && (
                     <View
@@ -2835,10 +2694,6 @@ export default function HomeScreen() {
                   )}
                 </>
               )}
-
-              {/* -----------------------------------
-                  FINANCIAL FORM
-              ----------------------------------- */}
 
               {(eventCategory ===
                 'income' ||
@@ -2931,8 +2786,6 @@ export default function HomeScreen() {
                 </>
               )}
 
-              {/* NOTES */}
-
               {(eventCategory ===
                 'work' ||
                 eventCategory ===
@@ -2962,8 +2815,6 @@ export default function HomeScreen() {
                   />
                 </>
               )}
-
-              {/* IOS DATE PICKER */}
 
               {Platform.OS ===
                 'ios' &&
@@ -3020,8 +2871,6 @@ export default function HomeScreen() {
                   </View>
                 )}
 
-              {/* FORM ERROR */}
-
               {formError !==
                 '' && (
                 <Text
@@ -3032,8 +2881,6 @@ export default function HomeScreen() {
                   {formError}
                 </Text>
               )}
-
-              {/* ADD BUTTON */}
 
               <Pressable
                 style={
@@ -3061,10 +2908,6 @@ export default function HomeScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* -----------------------------------
-          WORK SHIFT EDITOR
-      ----------------------------------- */}
-
       {shiftToEdit !== null && (
         <WorkShiftEditor
           key={
@@ -3084,10 +2927,6 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
-
-// -----------------------------------
-// STYLES
-// -----------------------------------
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({

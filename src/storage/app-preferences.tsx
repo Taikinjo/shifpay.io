@@ -13,10 +13,6 @@ import {
 import { useLocales } from 'expo-localization';
 import { useColorScheme } from 'react-native';
 
-// -----------------------------------
-// TYPES
-// -----------------------------------
-
 export type LanguagePreference =
   | 'system'
   | 'en'
@@ -29,10 +25,6 @@ export type ThemePreference =
 
 export type AppLanguage = 'en' | 'ja';
 export type AppTheme = 'light' | 'dark';
-
-// -----------------------------------
-// STORAGE
-// -----------------------------------
 
 const STORAGE_KEY =
   '@shifpay/app-preferences-v1';
@@ -66,10 +58,6 @@ function isThemePreference(
     value === 'dark'
   );
 }
-
-// -----------------------------------
-// TRANSLATIONS
-// -----------------------------------
 
 const english = {
   settings: 'Settings',
@@ -183,10 +171,6 @@ const japanese: Record<keyof typeof english, string> = {
 
 export type TranslationKey = keyof typeof english;
 
-// -----------------------------------
-// COLOR PALETTES
-// -----------------------------------
-
 const lightColors = {
   background: '#F5F7FA',
   card: '#FFFFFF',
@@ -221,10 +205,6 @@ const darkColors = {
 
 export type AppColors = typeof lightColors;
 
-// -----------------------------------
-// CONTEXT
-// -----------------------------------
-
 type AppPreferencesContextValue = {
   languagePreference: LanguagePreference;
   themePreference: ThemePreference;
@@ -248,10 +228,6 @@ const AppPreferencesContext =
   createContext<AppPreferencesContextValue | null>(
     null
   );
-
-// -----------------------------------
-// PROVIDER
-// -----------------------------------
 
 export function AppPreferencesProvider({
   children,
@@ -405,10 +381,6 @@ export function AppPreferencesProvider({
     </AppPreferencesContext.Provider>
   );
 }
-
-// -----------------------------------
-// HOOK
-// -----------------------------------
 
 export function useAppPreferences() {
   const context = useContext(

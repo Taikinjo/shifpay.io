@@ -27,10 +27,6 @@ import AppTabs from '@/components/app-tabs';
 
 void SplashScreen.preventAutoHideAsync();
 
-// -----------------------------------
-// THEMED APP
-// -----------------------------------
-
 function ThemedApp() {
   const { theme, language, ready } = useAppPreferences();
 
@@ -84,10 +80,6 @@ function ThemedApp() {
     </ThemeProvider>
   );
 }
-
-// -----------------------------------
-// ROOT LAYOUT
-// -----------------------------------
 
 export default function TabLayout() {
   return (

@@ -16,14 +16,11 @@ export function AppTabs() {
   return (
     <Tabs>
       <View style={styles.container}>
-        {/* Main screen area */}
         <View style={styles.screen}>
           <TabSlot />
         </View>
 
-        {/* Bottom navigation */}
         <TabList style={styles.tabBar}>
-          {/* Calendar */}
           <TabTrigger
             name="index"
             href="/"
@@ -34,7 +31,6 @@ export function AppTabs() {
             </Text>
           </TabTrigger>
 
-          {/* Overview */}
           <TabTrigger
             name="work"
             href="/work"
@@ -45,7 +41,6 @@ export function AppTabs() {
             </Text>
           </TabTrigger>
 
-          {/* Finances */}
           <TabTrigger
             name="income"
             href="/income"
@@ -56,7 +51,6 @@ export function AppTabs() {
             </Text>
           </TabTrigger>
 
-          {/* Settings */}
           <TabTrigger
             name="bills"
             href="/bills"

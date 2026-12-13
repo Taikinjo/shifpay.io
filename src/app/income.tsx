@@ -76,12 +76,6 @@ import {
 
 } from '@/storage/recurring-events';
 
-// -----------------------------------
-
-// TYPES
-
-// -----------------------------------
-
 type FinancialOccurrence = CalendarOccurrence & {
 
   category: 'income' | 'bill';
@@ -145,12 +139,6 @@ const RECURRENCE_OPTIONS: {
   { value: 'monthly', label: 'Monthly' },
 
 ];
-
-// -----------------------------------
-
-// HELPERS
-
-// -----------------------------------
 
 function isFinancialOccurrence(
 
@@ -298,12 +286,6 @@ function getSummary(
 
 }
 
-// -----------------------------------
-
-// MAIN SCREEN
-
-// -----------------------------------
-
 export default function FinancesScreen() {
   const { colors, language } = useAppPreferences();
   const ja = language === 'ja';
@@ -326,8 +308,6 @@ export default function FinancesScreen() {
 
   const [error, setError] = useState('');
 
-  // Editing
-
   const [editorVisible, setEditorVisible] =
 
     useState(false);
@@ -349,12 +329,6 @@ export default function FinancesScreen() {
     useState('');
 
   const [saving, setSaving] = useState(false);
-
-  // -----------------------------------
-
-  // LOAD SAVED DATA ON TAB FOCUS
-
-  // -----------------------------------
 
   useFocusEffect(
 
@@ -432,12 +406,6 @@ export default function FinancesScreen() {
 
   );
 
-  // -----------------------------------
-
-  // MONTH NAVIGATION
-
-  // -----------------------------------
-
   function changeMonth(direction: number) {
 
     setDisplayedMonth((previous) =>
@@ -478,12 +446,6 @@ export default function FinancesScreen() {
 
     });
 
-  // -----------------------------------
-
-  // MONTHLY OCCURRENCES
-
-  // -----------------------------------
-
   const monthlyEvents = useMemo(
 
     () =>
@@ -511,12 +473,6 @@ export default function FinancesScreen() {
   const remaining =
 
     summary.income - summary.expenses;
-
-  // -----------------------------------
-
-  // EDITOR HELPERS
-
-  // -----------------------------------
 
   function createForm(
 
@@ -744,12 +700,6 @@ export default function FinancesScreen() {
 
   }
 
-  // -----------------------------------
-
-  // SAVE FINANCIAL EDIT
-
-  // -----------------------------------
-
   async function saveEditedEvent() {
 
     if (
@@ -956,12 +906,6 @@ export default function FinancesScreen() {
 
   }
 
-  // -----------------------------------
-
-  // LOADING
-
-  // -----------------------------------
-
   if (loading) {
 
     return (
@@ -991,12 +935,6 @@ export default function FinancesScreen() {
     );
 
   }
-
-  // -----------------------------------
-
-  // MAIN PAGE
-
-  // -----------------------------------
 
   return (
 
@@ -1033,8 +971,6 @@ export default function FinancesScreen() {
           </Text>
 
         )}
-
-        {/* MONTH NAVIGATION */}
 
         <View style={styles.monthSelector}>
 
@@ -1084,8 +1020,6 @@ export default function FinancesScreen() {
 
         </View>
 
-        {/* CURRENCY */}
-
         <View style={styles.currencyBanner}>
 
           <Text style={styles.currencyBannerText}>
@@ -1101,8 +1035,6 @@ export default function FinancesScreen() {
           </Text>
 
         </View>
-
-        {/* SUMMARY */}
 
         <View style={styles.cardsRow}>
 
@@ -1192,8 +1124,6 @@ export default function FinancesScreen() {
 
         </View>
 
-        {/* REMAINING */}
-
         <View style={styles.remainingCard}>
 
           <Text style={styles.remainingLabel}>
@@ -1265,8 +1195,6 @@ export default function FinancesScreen() {
           </View>
 
         )}
-
-        {/* FINANCIAL EVENT LIST */}
 
         <View style={styles.sectionHeader}>
 
@@ -1470,12 +1398,6 @@ export default function FinancesScreen() {
 
       </ScrollView>
 
-      {/* -----------------------------------
-
-          EDITOR
-
-      ----------------------------------- */}
-
       <Modal
 
         visible={editorVisible}
@@ -1549,8 +1471,6 @@ export default function FinancesScreen() {
                 editorForm !== null && (
 
                   <>
-
-                    {/* EDIT SCOPE */}
 
                     {selection.seriesId !== null && (
 
@@ -1672,8 +1592,6 @@ export default function FinancesScreen() {
 
                     )}
 
-                    {/* NAME */}
-
                     <Text style={styles.fieldLabel}>
 
                       {ja ? '予定名' : 'Event Name'}
@@ -1697,8 +1615,6 @@ export default function FinancesScreen() {
                       placeholder={ja ? '予定名' : 'Event name'}
 
                     />
-
-                    {/* AMOUNT */}
 
                     <Text style={styles.fieldLabel}>
 
@@ -1725,8 +1641,6 @@ export default function FinancesScreen() {
                       placeholder={editorForm.currency === 'JPY' || editorForm.currency === 'KRW' ? '0' : '0.00'}
 
                     />
-
-                    {/* CURRENCY */}
 
                     <Text style={styles.fieldLabel}>
 
@@ -1800,8 +1714,6 @@ export default function FinancesScreen() {
 
                     </View>
 
-                    {/* DATE */}
-
                     <Text style={styles.fieldLabel}>
 
                       {selection.seriesId &&
@@ -1841,8 +1753,6 @@ export default function FinancesScreen() {
                       {ja ? '日付形式: YYYY-MM-DD' : 'Date format: YYYY-MM-DD'}
 
                     </Text>
-
-                    {/* RECURRENCE */}
 
                     {(selection.seriesId === null ||
 
@@ -1958,8 +1868,6 @@ export default function FinancesScreen() {
 
                     )}
 
-                    {/* BUTTONS */}
-
                     <View style={styles.actionRow}>
 
                       <Pressable
@@ -2029,12 +1937,6 @@ export default function FinancesScreen() {
   );
 
 }
-
-// -----------------------------------
-
-// STYLES
-
-// -----------------------------------
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({
@@ -2578,8 +2480,6 @@ function createStyles(colors: AppColors) {
     marginTop: 22,
 
   },
-
-  // EDITOR
 
   modalOverlay: {
 

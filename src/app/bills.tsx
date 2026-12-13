@@ -59,10 +59,6 @@ import {
 import { rescheduleAllReminders } from '@/notifications/reminder-scheduler';
 import { Alert } from 'react-native';
 
-// -----------------------------------
-// SETTINGS SCREEN
-// -----------------------------------
-
 export default function SettingsScreen() {
   const {
     languagePreference,
@@ -79,13 +75,11 @@ export default function SettingsScreen() {
     [colors]
   );
 
-  // Existing currency preference
   const [currency, setCurrency] =
     useState<CurrencyCode>(
       DEFAULT_CURRENCY
     );
 
-  // Existing work preferences
   const [
     workPreferences,
     setWorkPreferences,
@@ -93,14 +87,12 @@ export default function SettingsScreen() {
     ...DEFAULT_WORK_PREFERENCES,
   });
 
-  // Dropdowns
   const [currencyOpen, setCurrencyOpen] =
     useState(false);
 
   const [breakOpen, setBreakOpen] =
     useState(false);
 
-  // Loading / saving
   const [loading, setLoading] =
     useState(true);
 
@@ -235,10 +227,6 @@ export default function SettingsScreen() {
     return minutes === 60 ? '1 hour before' : `${minutes} min before`;
   }
 
-  // -----------------------------------
-  // LOAD EXISTING SETTINGS
-  // -----------------------------------
-
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -288,10 +276,6 @@ export default function SettingsScreen() {
     }, [])
   );
 
-  // -----------------------------------
-  // SAVE CURRENCY
-  // -----------------------------------
-
   async function changeCurrency(
     selectedCurrency: CurrencyCode
   ) {
@@ -320,10 +304,6 @@ export default function SettingsScreen() {
       setSaving(false);
     }
   }
-
-  // -----------------------------------
-  // SAVE WORK PREFERENCES
-  // -----------------------------------
 
   async function updateWorkPreferences(
     changes: Partial<WorkPreferences>
@@ -364,10 +344,6 @@ export default function SettingsScreen() {
     }
   }
 
-  // -----------------------------------
-  // SAVE LANGUAGE
-  // -----------------------------------
-
   async function changeLanguage(
     selected: LanguagePreference
   ) {
@@ -394,10 +370,6 @@ export default function SettingsScreen() {
     }
   }
 
-  // -----------------------------------
-  // SAVE THEME
-  // -----------------------------------
-
   async function changeTheme(
     selected: ThemePreference
   ) {
@@ -423,10 +395,6 @@ export default function SettingsScreen() {
       setSaving(false);
     }
   }
-
-  // -----------------------------------
-  // EXAMPLE SHIFT
-  // -----------------------------------
 
   const shiftHours = 8.5;
 
@@ -463,10 +431,6 @@ export default function SettingsScreen() {
     return `${wholeHours}h ${minutes}m`;
   }
 
-  // -----------------------------------
-  // LOADING
-  // -----------------------------------
-
   if (loading) {
     return (
       <SafeAreaView
@@ -488,10 +452,6 @@ export default function SettingsScreen() {
     );
   }
 
-  // -----------------------------------
-  // SETTINGS UI
-  // -----------------------------------
-
   return (
     <SafeAreaView
       style={styles.container}
@@ -502,7 +462,6 @@ export default function SettingsScreen() {
         }
         keyboardShouldPersistTaps="handled"
       >
-        {/* HEADER */}
 
         <View style={styles.header}>
           <Text style={styles.title}>
@@ -513,8 +472,6 @@ export default function SettingsScreen() {
             {t('settingsSubtitle')}
           </Text>
         </View>
-
-        {/* SAVE INDICATOR */}
 
         {saving && (
           <View
@@ -540,10 +497,6 @@ export default function SettingsScreen() {
             {error}
           </Text>
         )}
-
-        {/* --------------------------
-            LANGUAGE
-        -------------------------- */}
 
         <View
           style={styles.settingCard}
@@ -639,10 +592,6 @@ export default function SettingsScreen() {
             );
           })}
         </View>
-
-        {/* --------------------------
-            APPEARANCE
-        -------------------------- */}
 
         <View
           style={styles.settingCard}
@@ -742,10 +691,6 @@ export default function SettingsScreen() {
             {t('appearanceHint')}
           </Text>
         </View>
-
-        {/* --------------------------
-            CURRENCY
-        -------------------------- */}
 
         <View
           style={styles.settingCard}
@@ -877,10 +822,6 @@ export default function SettingsScreen() {
           </Text>
         </View>
 
-        {/* --------------------------
-            WORK PREFERENCES
-        -------------------------- */}
-
         <View
           style={styles.settingCard}
         >
@@ -915,8 +856,6 @@ export default function SettingsScreen() {
               </Text>
             </View>
           </View>
-
-          {/* BREAK DURATION */}
 
           <Text
             style={styles.fieldLabel}
@@ -1000,8 +939,6 @@ export default function SettingsScreen() {
             </View>
           )}
 
-          {/* BREAK TYPE */}
-
           <Text
             style={styles.fieldLabel}
           >
@@ -1071,8 +1008,6 @@ export default function SettingsScreen() {
           >
             {t('breakHint')}
           </Text>
-
-          {/* EXAMPLE SHIFT */}
 
           <View
             style={styles.previewCard}
@@ -1154,7 +1089,6 @@ export default function SettingsScreen() {
         </View>
 
 
-        {/* NOTIFICATIONS — settings only. Event syncing comes next. */}
         <View style={styles.settingCard}>
           <View style={styles.settingHeader}>
             <View style={styles.iconBox}>
@@ -1250,10 +1184,6 @@ export default function SettingsScreen() {
           </Text>
         </View>
 
-        {/* --------------------------
-            ABOUT
-        -------------------------- */}
-
         <View
           style={styles.aboutSection}
         >
@@ -1279,10 +1209,6 @@ export default function SettingsScreen() {
     </SafeAreaView>
   );
 }
-
-// -----------------------------------
-// THEME-AWARE STYLES
-// -----------------------------------
 
 function createStyles(colors: AppColors) {
   return StyleSheet.create({

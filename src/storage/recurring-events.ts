@@ -4,10 +4,6 @@ import type {
   Recurrence,
 } from '@/storage/events';
 
-// -----------------------------------
-// TYPES
-// -----------------------------------
-
 export type CalendarOccurrence = CalendarEvent & {
   occurrenceDate: string;
   sourceId: string;
@@ -20,10 +16,6 @@ export type FinancialEventChanges = {
   currency: NonNullable<CalendarEvent['currency']>;
   date: string;
 };
-
-// -----------------------------------
-// DATE HELPERS
-// -----------------------------------
 
 export function parseEventDate(
   dateKey: string
@@ -103,10 +95,6 @@ function getDaysBetween(
   );
 }
 
-// -----------------------------------
-// RECURRENCE CALCULATION
-// -----------------------------------
-
 export function eventOccursOnDate(
   event: CalendarEvent,
   targetDate: string
@@ -171,10 +159,6 @@ export function eventOccursOnDate(
 
   return false;
 }
-
-// -----------------------------------
-// BUILD OCCURRENCES
-// -----------------------------------
 
 export function getOccurrencesOnDate(
   events: CalendarEvent[],
@@ -249,10 +233,6 @@ export function getOccurrencesForMonth(
     );
   });
 }
-
-// -----------------------------------
-// EDIT ONE RECURRING OCCURRENCE
-// -----------------------------------
 
 export function editSingleOccurrence(
   events: CalendarEvent[],
@@ -360,10 +340,6 @@ export function editSingleOccurrence(
 
   return updatedEvents;
 }
-
-// -----------------------------------
-// EDIT ENTIRE SERIES
-// -----------------------------------
 
 function addDaysToKey(
   dateKey: string,

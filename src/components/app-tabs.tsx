@@ -8,7 +8,6 @@ export function AppTabs() {
 
   return (
     <NativeTabs>
-      {/* Calendar */}
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>
           {japanese ? 'カレンダー' : 'Calendar'}
@@ -19,7 +18,6 @@ export function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      {/* Overview */}
       <NativeTabs.Trigger name="work">
         <NativeTabs.Trigger.Label>
           {japanese ? '概要' : 'Overview'}
@@ -30,7 +28,6 @@ export function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      {/* Finances */}
       <NativeTabs.Trigger name="income">
         <NativeTabs.Trigger.Label>
           {japanese ? '家計' : 'Finances'}
@@ -41,7 +38,6 @@ export function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      {/* Settings */}
       <NativeTabs.Trigger name="bills">
         <NativeTabs.Trigger.Label>
           {japanese ? '設定' : 'Settings'}
