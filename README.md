@@ -10,9 +10,9 @@
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/calendar.jpg" width="260" alt="カレンダー画面"> | <img src="docs/screenshots/finances-summary.jpg" width="260" alt="収支管理画面"> | <img src="docs/screenshots/finances-list.jpg" width="260" alt="収支の予定一覧"> |
 
-| 勤務設定（休憩時間） | 言語・テーマ設定 |
-| :---: | :---: |
-| <img src="docs/screenshots/settings-work.jpg" width="260" alt="勤務設定画面"> | <img src="docs/screenshots/settings-language.jpg" width="260" alt="言語・テーマ設定画面"> |
+| 概要（勤務・収支の集計） | 勤務設定（休憩時間） | 言語・テーマ設定 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/overview.jpg" width="260" alt="概要画面"> | <img src="docs/screenshots/settings-work.jpg" width="260" alt="勤務設定画面"> | <img src="docs/screenshots/settings-language.jpg" width="260" alt="言語・テーマ設定画面"> |
 
 ---
 

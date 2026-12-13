@@ -1002,7 +1002,7 @@ function createStyles(colors: AppColors) {
     backgroundColor: colors.subtle,
     borderRadius: 10,
     padding: 15,
-    marginBottom: 15,
+    marginTop: 20,
     borderWidth: 1,
     borderColor: colors.fieldBorder,
   },
